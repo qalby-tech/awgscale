@@ -43,28 +43,60 @@ Status: approved design (2026-11-30), not started. Today's layout is in [archite
 5. **Home sites for people abroad when the home link is down.** Default: they go direct from the edge
    (the person is abroad already, nothing leaks). The owner can choose to block instead.
 
-## Stage 1: agents and desired state (~2 weeks)
+## Stage 1: a node agent on every exit, state pulled from the entry (~2 weeks)
 
-The agent already compiles the settings into files that the kernel side reads without the database
-(`cascade.conf`, the lists, the pins). That set, versioned, is the desired state; no new mechanism.
+Today an exit has no agent: `exits` changes it over SSH (link `awgc`, `exit-firewall.conf`, the stats
+container), and nothing on the entry is reachable from an exit. The entry's own state (the files in
+`VPN_CASCADE_DIR`, AdGuard over its API, peers by `users`) already works without the database; it
+becomes a node of its own in stage 2, when edges need the same stack. Stage 1 therefore starts on the
+exits, where it removes day-to-day SSH.
 
-1. **State bundle.** The controller (today's agent on the home entry) compiles, per server, a bundle:
-   the compiled files for that server's role plus a version (hash of the content) and the schema
-   version. Stored in Postgres; the last good bundle per server is kept.
-2. **Node agent.** A small agent on every server (one image, role from its settings): pulls its
-   bundle over the mesh (mTLS, a certificate per server issued by the controller), writes the files
-   atomically, runs the same apply code as `watch`, reports the applied version, health and load.
-   It keeps the last bundle on disk and works from it when the controller is unreachable.
-3. **Exits under agents.** `exits` keeps SSH only for installing a new server (install the agent,
-   issue its certificate). Day-to-day changes to an exit go through its agent.
-4. **Controller API.** `GET /v1/bundle/<server>?since=<version>` (long poll), `POST /v1/report`.
-   The panel shows each server's applied version and the time of its last report.
-5. **Rollout.** One server at a time with a check after each (`ops/reboot-entry.sh check` grows a
-   per-server variant); the home entry first runs the node agent beside the old path in read-only
-   mode and compares results before it takes over.
+Names: `control` (new service on the entry: compiles and serves each node's state), `node` (new
+service on every server: pulls, applies, reports). Not "bundle": `watch/bundle.py` is the boot gate.
 
-Tests: bundle compile per role (golden files), node agent apply/idempotence/offline start in a
-container, a two-exit staging stack (`tests/stack.sh`) with the controller stopped mid-run.
+### The state of an exit (`NodeState`, role `exit`)
+
+* `version`: sha256 of the canonical JSON of everything below; `schema`: an integer.
+* `link`: interface `awgc`, address `10.77.N.1/30`, listen port, MTU, the peers (public key, allowed
+  IPs). The exit's private key, PSK and obfuscation params never leave the exit; the node reads them
+  from `/etc/amnezia/amneziawg/awgc.{key,psk,params}`.
+* `firewall`: TCP ports, UDP ports, extra IPv4 rules (today's `/etc/exit-firewall.conf`).
+* `stats`: address and port of the stats service.
+
+`control` compiles it from Postgres (`exitnodes`, the cascade's `EXITS`) and the entry's link files
+(`awgkN.conf`: the entry's public key). A change of any input gives a new version.
+
+### Transport and identity
+
+* `control` listens on `:8794`; ufw opens it on `awgk+` only. A node reaches it over its own link
+  (`10.77.N.2`), so the link already proves which exit is asking.
+* mTLS on top (needed later on the mesh): `control` keeps a small CA; the `exits` service makes the
+  node's key on the exit, sends the CSR, and installs the certificate `control` signs (CN = exit index).
+* `GET /v1/state?since=<version>`: long poll (returns at once when the version differs, else after
+  60 s with 304). `POST /v1/report`: applied version, error, link handshake age, bytes, load.
+
+### The node agent on an exit
+
+* One container (`awgscale-node`, host network, `NET_ADMIN`), shipped by `exits` like the stats one.
+* Keeps the last state in `/var/lib/awgscale-node/state.json`; on start it applies that first, so an
+  exit comes back without the entry.
+* Applies idempotently: `awgc.conf` rendered and changed by `awg syncconf` (no restart, no dropped
+  link); `exit-firewall.conf` written and `exit-firewall.sh apply`. A firewall change is kept only if
+  the node reaches `control` again within 120 s; else the previous one is put back (today's arm/keep).
+* Mode `observe` first: computes and reports what it would change, applies nothing. Then `apply`.
+
+### Slices
+
+1. Models, `control` compile for the exit role, its API with mTLS; golden tests. Nothing deployed.
+2. `node` agent: observe and apply for the exit role, cache, rollback; tests in a sealed container
+   with a real kernel (`tests/kernel.sh` style).
+3. `exits`: a `node` step in ADD and UPDATE (ship image, CSR, certificate, start); compose service
+   `control`; ufw on `awgk+`.
+4. Panel: each server's applied version and last report. Then exit2 in observe → apply → the others;
+   after that the firewall and link steps of `exits` go through the state instead of SSH.
+
+Tests: compile per role (golden JSON), long poll and 304, a node that starts with no entry, a firewall
+change that cuts the link and is rolled back, a two-exit `tests/stack.sh` run with `control` stopped.
 
 ## Later stages
 
