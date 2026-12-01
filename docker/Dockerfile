@@ -18,6 +18,11 @@
 ARG UBUNTU=24.04
 FROM ubuntu:${UBUNTU} AS python
 COPY --from=ghcr.io/astral-sh/uv:0.11.11 /uv /usr/local/bin/uv
+# MIRROR: another host of the Ubuntu archive (e.g. de.archive.ubuntu.com), when
+# archive.ubuntu.com is out of reach from the machine that builds; empty: Ubuntu's own.
+ARG MIRROR=""
+RUN if [ -n "$MIRROR" ]; then sed -i -E "s#https?://(archive|security)\.ubuntu\.com#http://$MIRROR#g" \
+        /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true; fi
 RUN apt-get update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 ca-certificates >/dev/null \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
