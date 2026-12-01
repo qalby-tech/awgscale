@@ -87,7 +87,7 @@ checks() {
     one "client tunnel awg0 has its address"        "ip -4 addr show dev awg0 | grep -q 'inet $DNS_AT/'"
     one "exit tunnels are up"                       "links_up"
     one "routing rules are in (chain, sets, rules)" "iptables -t mangle -S CASCADE | grep -q . && ipset list -n | grep -qx ru && ip rule | grep -q 'lookup 298'"
-    one "the exits are routed (not fail-closed)"    "ip route show table 201 | grep -q '^default dev' || ip route show table 203 | grep -q '^default dev'"
+    one "the exits are routed (not fail-closed)"    "ip route show table all | grep -qE '^default dev awgk[0-9]+ table 2[0-8][0-9] '"
     one "DNS answers at $DNS_AT"                    "dns_answers"
     one "traefik and smartdns are running"          "running traefik && running smartdns"
     one "watch, resolver, agent are running"        "running vpn-watch && running vpn-resolver && running vpn-agent"
