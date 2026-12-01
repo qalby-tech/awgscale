@@ -107,10 +107,14 @@ NODES = {
 EXITS = ['"1:awgk1:10.77.1.2:exit1-nl:2"', '"3:awgk2:10.77.2.2:exit2-nl:1"']
 
 
-def link_file(iface, address, private=None):
+ENDPOINT_PORTS = {"awgk1": 47211, "awgk2": 47213, "awgk9": 47219}     # the port each exit listens on: the registry's, as on a healthy entry
+
+
+def link_file(iface, address, private=None, port=None, endpoint=True):
+    endpoint_line = f"Endpoint = 203.0.113.10:{port or ENDPOINT_PORTS[iface]}\n" if endpoint else ""
     with open(os.path.join(LINKS, iface + ".conf"), "w") as f:
         f.write(f"[Interface]\nPrivateKey = {private or PRIVATE[iface]}\nAddress = {address}/32\nMTU = 1280\nTable = off\nJc = 4\n\n"
-                f"[Peer]\nPublicKey = {'E' * 43}=\nPresharedKey = {'P' * 43}=\nEndpoint = 203.0.113.10:47211\nAllowedIPs = 0.0.0.0/0\n")
+                f"[Peer]\nPublicKey = {'E' * 43}=\nPresharedKey = {'P' * 43}=\n{endpoint_line}AllowedIPs = 0.0.0.0/0\n")
 
 
 def world(nodes=None, exits=None):
@@ -171,11 +175,21 @@ ok(versions() == first and answer["nodes"][1]["error"] == "файла связи
    "файла связи нет — остаётся последнее хорошее состояние, причина рядом", answer["nodes"][1])
 os.rename(os.path.join(T, "awgk2.away"), os.path.join(LINKS, "awgk2.conf"))
 call(SERVICE.compile())
+link_file("awgk1", "10.77.1.2", endpoint=False)
 world(nodes={**NODES, "1": {**NODES["1"], "port": 70000}, "5": {**NODES["1"], "address": "203.0.113.50", "port": 70000}})
 call(SERVICE.compile())
 answer = {node["index"]: node for node in SERVICE.nodes().model_dump(mode="json")["nodes"]}
 ok(versions() == first and "listen_port" in str(answer[1]["error"]) and answer[5]["version"] is None and answer[5]["error"] and answer[3]["error"] is None,
-   "запись выхода с негодным портом — ошибка у него одного, остальные собираются", answer)
+   "запись выхода с негодным портом (в файле связи нет Endpoint) — ошибка у него одного, остальные собираются", answer)
+world()
+call(SERVICE.compile())
+ok(SERVICE.state(1).link.listen_port == 47211 and versions() == first, "в файле связи нет Endpoint — порт из реестра, как раньше")
+link_file("awgk1", "10.77.1.2", port=51820)
+call(SERVICE.compile())
+ok(SERVICE.state(1).link.listen_port == 51820 and SERVICE.state(1).firewall.udp_ports == [51820] and versions()[1] != first[1],
+   "порт выхода — из Endpoint файла связи входа, а не вычисленный в реестре (adopt)", SERVICE.state(1).link)
+link_file("awgk1", "10.77.1.2")
+call(SERVICE.compile())
 with open(STATE_FILE, "w") as f:
     json.dump({"exitnodes": {"1": {"ssh_port": 22}}}, f)
 call(SERVICE.compile())
@@ -252,7 +266,7 @@ for name, address, why in (("CN=1", "10.77.2.1", "узел 1 с адреса у�
 code, body = call(ask("CN=1", "10.77.2.1", "POST", "/v1/report", {"mode": "observe"}))
 ok(code == 403, "отчёт не со своего адреса — 403", (code, body))
 
-REPORT = {"applied": first[3], "mode": "observe", "error": None, "pending": ["firewall: tcp 22 → 2222"], "handshake_age_seconds": 12.5, "received_bytes": 1000, "sent_bytes": 2000, "load": 0.25}
+REPORT = {"applied": first[3], "mode": "observe", "error": None, "pending": ["firewall: tcp 22 → 2222"], "handshake_age_seconds": 12.5, "received_bytes": 1000, "sent_bytes": 2000, "load": 0.25, "stats_answers": True}
 code, body = call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", REPORT))
 ok((code, body) == (200, {"ok": True}), "отчёт узла принят", (code, body))
 ok(call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", {**REPORT, "index": 1}))[0] == 422 and call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", {"mode": "fix"}))[0] == 422,

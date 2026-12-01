@@ -69,6 +69,8 @@ if [ $# -eq 0 ]; then
     (cd "$HERE/.." && uv run -q python tests/exits_service.py) </dev/null 2>&1 | grep -vE '^ok ' || rc=1
     echo "── control.py"
     (cd "$HERE/.." && uv run -q python tests/control.py) </dev/null 2>&1 | grep -vE '^ok ' || rc=1
+    echo "── node.py"
+    (cd "$HERE/.." && uv run -q python tests/node.py) </dev/null 2>&1 | grep -vE '^ok ' || rc=1
     echo "── keeper.py"
     (cd "$HERE/.." && uv run -q python tests/keeper.py) | grep -vE '^ok ' || rc=1
     echo "── dnsgate.py"
@@ -97,6 +99,8 @@ if [ $# -eq 0 ]; then
     fi
     echo "── kernel.sh"
     bash "$HERE/kernel.sh" | grep -vE '^ok ' || rc=1
+    echo "── node_kernel.sh"
+    bash "$HERE/node_kernel.sh" | grep -vE '^ok ' || rc=1
     # The deploy: what stack/deploy.sh does on the server (against stand-ins), then the
     # images it ships, started the way stack/compose.yml starts them, in a throwaway namespace.
     echo "── deploy_remote.sh"

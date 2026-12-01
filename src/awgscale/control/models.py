@@ -117,11 +117,16 @@ class NodeReport(BaseModel):
     applied: str | None = Field(default=None, min_length=DIGEST_LENGTH, max_length=DIGEST_LENGTH, description="The version it runs now; None before its first apply")
     mode: NodeMode = Field(description="Observe or apply")
     error: str | None = Field(default=None, max_length=MAX_ERROR_LENGTH, description="Why the last apply failed")
-    pending: list[str] = Field(default_factory=list, max_length=MAX_PENDING, description="Observe: what it would change")
+    pending: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_PENDING,
+        description="What the last state asks to change, in short words: observe — what it would change; apply — what it changed",
+    )
     handshake_age_seconds: float | None = Field(default=None, ge=0, description="Seconds since the link's latest handshake; None before the first")
     received_bytes: int = Field(default=0, ge=0, description="Bytes the link received")
     sent_bytes: int = Field(default=0, ge=0, description="Bytes the link sent")
     load: float = Field(default=0, ge=0, description="The server's load average over one minute")
+    stats_answers: bool | None = Field(default=None, description="The stats service answered at its address in the state; None before the node asked")
 
 
 class ReportedNode(BaseModel):

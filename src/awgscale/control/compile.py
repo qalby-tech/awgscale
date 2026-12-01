@@ -4,6 +4,7 @@ files (awgk<N>.conf, as the links service reads them). Nothing here writes anyth
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from pathlib import Path
@@ -34,6 +35,17 @@ LINK_PREFIX = 30                # a link is a /30: the exit is .1, the entry .2
 HOST_PREFIX = 32
 EXIT_HOST = 1                   # the exit's address is the first of the link's network
 
+# The line of an entry's link file that says where the exit listens:   Endpoint = 203.0.113.10:47211
+ENDPOINT_RE = re.compile(
+    r"""
+    ^\s*Endpoint\s*=\s*
+    (?P<host>\S+)                # 203.0.113.10, or [2001:db8::1]
+    :(?P<port>\d+)               # :47211
+    \s*(?:\#.*)?$                # a comment after it, if any
+    """,
+    re.IGNORECASE | re.MULTILINE | re.VERBOSE,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ExitLink:
@@ -53,6 +65,14 @@ class ExitLink:
             network = IPv4Interface(f"{entry_address}/{LINK_PREFIX}").network
             return cls(iface=spec.iface, entry_address=entry_address, exit_address=network[EXIT_HOST])
         return cls(iface=node.iface or plan.iface, entry_address=IPv4Address(plan.entry_address), exit_address=IPv4Address(plan.exit_address))
+
+
+@dataclass(frozen=True, slots=True)
+class EntrySide:
+    """What the entry's link file says: its public key, and the port of the exit it dials (None without an Endpoint)."""
+
+    public_key: str
+    exit_port: int | None
 
 
 @dataclass(slots=True)
@@ -88,15 +108,20 @@ class Compiler:
             specs[spec.index] = spec
         return specs
 
-    async def __entry_key(self, iface: str) -> str:
-        """The entry's public key of this link, from the private key in its file. Raises Failed."""
+    async def __entry_side(self, iface: str) -> EntrySide:
+        """The entry's side of this link, from its file: the public key of its private key, and the exit's port it
+        dials. Raises Failed."""
         try:
             link_file = read_interface_file(self.__settings.links_dir / f"{iface}.conf", Role.EXIT_LINKS)
         except OSError:
             raise Failed(f"файла связи {iface}.conf нет или он не читается") from None
         except LinkFileRefused as e:
             raise Failed(str(e)) from None
-        return await public_key(self.__run, self.__settings.awg, link_file.private_key.get_secret_value())
+        endpoint = ENDPOINT_RE.search(link_file.setconf.get_secret_value())
+        return EntrySide(
+            public_key=await public_key(self.__run, self.__settings.awg, link_file.private_key.get_secret_value()),
+            exit_port=int(endpoint["port"]) if endpoint else None,
+        )
 
     def __firewall(self, node: Node, listen_port: int, link: ExitLink) -> FirewallState:
         """What firewall.sh arm writes to /etc/exit-firewall.conf today."""
@@ -107,9 +132,12 @@ class Compiler:
         )
 
     async def exit_state(self, index: int, node: Node, link: ExitLink) -> NodeState:
-        """One exit's state. Raises Failed when the entry's side of its link cannot be read."""
-        listen_port = node.port or LinkPlan(index).udp_port
-        peer = LinkPeer(public_key=await self.__entry_key(link.iface), allowed_ips=[IPv4Network(f"{link.entry_address}/{HOST_PREFIX}")])
+        """One exit's state. Raises Failed when the entry's side of its link cannot be read.
+        The port the exit listens on is the one the entry dials (its link file's Endpoint): the registry's may be a
+        computed one (an adopted exit); without an Endpoint, the registry's, then the plan's."""
+        entry = await self.__entry_side(link.iface)
+        listen_port = entry.exit_port or node.port or LinkPlan(index).udp_port
+        peer = LinkPeer(public_key=entry.public_key, allowed_ips=[IPv4Network(f"{link.entry_address}/{HOST_PREFIX}")])
         state_link = LinkState(address=IPv4Interface(f"{link.exit_address}/{LINK_PREFIX}"), listen_port=listen_port, peers=[peer])
         return NodeState.sealed(
             role=NodeRole.EXIT,

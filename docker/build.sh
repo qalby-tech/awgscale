@@ -8,7 +8,7 @@
 #   UBUNTU=26.04 docker/build.sh     on another Ubuntu release (default: the entry's, 24.04)
 #   SOURCE=<repository URL> docker/build.sh   … labelled with the repository they come from (the registry links them to it)
 #   docker/build.sh --list           the names
-#   docker/build.sh control          an image not in the stack yet (UNSHIPPED): only when named
+#   docker/build.sh control node     images not in the stack yet (UNSHIPPED): only when named
 # One image per container of stack/compose.yml; `links` runs the tunnel's image.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,7 +17,7 @@ TAG=${TAG:-local}
 UBUNTU=${UBUNTU:-24.04}
 NAMES="panel bot dnsgate users agent resolver watch tunnel exits"
 # built only when named: not in the stack yet, so neither the deploy nor --list knows them
-UNSHIPPED="control"
+UNSHIPPED="control node"
 
 # the system tools a service runs (what `--build-arg APT=` is given)
 apt_of() {
@@ -27,6 +27,7 @@ apt_of() {
         tunnel) echo "iptables iproute2" ;;
         exits)  echo "openssh-client iproute2 iputils-ping" ;;
         control) echo "openssl" ;;
+        node)   echo "iptables iproute2" ;;
         users)  echo "iproute2" ;;
         *)      echo "" ;;
     esac
