@@ -67,6 +67,8 @@ if [ $# -eq 0 ]; then
     bash "$HERE/tunnel.sh" | grep -vE '^ok ' || rc=1
     echo "── exits_service.py"
     (cd "$HERE/.." && uv run -q python tests/exits_service.py) </dev/null 2>&1 | grep -vE '^ok ' || rc=1
+    echo "── control.py"
+    (cd "$HERE/.." && uv run -q python tests/control.py) </dev/null 2>&1 | grep -vE '^ok ' || rc=1
     echo "── keeper.py"
     (cd "$HERE/.." && uv run -q python tests/keeper.py) | grep -vE '^ok ' || rc=1
     echo "── dnsgate.py"

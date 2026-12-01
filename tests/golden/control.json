@@ -1,0 +1,88 @@
+{
+ "nodes": [
+  {
+   "applied": null,
+   "error": null,
+   "index": 1,
+   "role": "exit",
+   "version": "f500573e825cc64adcbe10e08a80be44ae15d9438109ea69e24924b811002803"
+  },
+  {
+   "applied": "7bd35b9287fd3ec23484fe5dfd9d56fcb59089ee1d69de9dfe87d962f6c4b4ee",
+   "error": null,
+   "index": 3,
+   "role": "exit",
+   "version": "7bd35b9287fd3ec23484fe5dfd9d56fcb59089ee1d69de9dfe87d962f6c4b4ee"
+  }
+ ],
+ "states": {
+  "1": {
+   "firewall": {
+    "extra_v4": [
+     "-i awgc -p tcp -s 10.77.1.2 -d 10.77.1.1 --dport 9101"
+    ],
+    "tcp_ports": [
+     22
+    ],
+    "udp_ports": [
+     47211
+    ]
+   },
+   "link": {
+    "address": "10.77.1.1/30",
+    "interface": "awgc",
+    "listen_port": 47211,
+    "mtu": 1280,
+    "peers": [
+     {
+      "allowed_ips": [
+       "10.77.1.2/32"
+      ],
+      "public_key": "YLOtEZtwQFGRHIJXYNn0YKadOSmPS3BBdW4mRIpZc3E="
+     }
+    ]
+   },
+   "role": "exit",
+   "schema": 1,
+   "stats": {
+    "address": "10.77.1.1",
+    "port": 9101
+   },
+   "version": "f500573e825cc64adcbe10e08a80be44ae15d9438109ea69e24924b811002803"
+  },
+  "3": {
+   "firewall": {
+    "extra_v4": [
+     "-i awgc -p tcp -s 10.77.2.2 -d 10.77.2.1 --dport 9101"
+    ],
+    "tcp_ports": [
+     2222
+    ],
+    "udp_ports": [
+     47213
+    ]
+   },
+   "link": {
+    "address": "10.77.2.1/30",
+    "interface": "awgc",
+    "listen_port": 47213,
+    "mtu": 1280,
+    "peers": [
+     {
+      "allowed_ips": [
+       "10.77.2.2/32"
+      ],
+      "public_key": "oto4009NFGfU3WjuCF3JJSODbgCdn4fOwuBPwBwILEw="
+     }
+    ]
+   },
+   "role": "exit",
+   "schema": 1,
+   "stats": {
+    "address": "10.77.2.1",
+    "port": 9101
+   },
+   "version": "7bd35b9287fd3ec23484fe5dfd9d56fcb59089ee1d69de9dfe87d962f6c4b4ee"
+  }
+ }
+}

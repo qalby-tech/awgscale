@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 LINK_UDP_BASE = 47210
 MAX_EXIT_INDEX = 50
+EXIT_LINK_IFACE = "awgc"         # the exit's side of its link (exits/remote/link.sh)
 
 
 @dataclass(frozen=True, slots=True)

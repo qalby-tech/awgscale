@@ -47,6 +47,14 @@ def _write_private(path: Path, text: str) -> None:
     os.replace(temporary, path)
 
 
+async def public_key(run: AsyncRunner, awg: str, private: str) -> str:
+    """The public key of a link's private key, as the awg tool derives it."""
+    derived = await run([awg, "pubkey"], private + "\n")
+    if not derived.ok or len(derived.out.strip()) != KEY_LENGTH:
+        raise Failed("ключ туннеля не читается")
+    return derived.out.strip()
+
+
 class EntryLinks:
     def __init__(self, settings: ExitsSettings, run: AsyncRunner) -> None:
         self.__settings = settings
@@ -61,10 +69,7 @@ class EntryLinks:
                 raise Failed("ключ туннеля не создан: " + made.err[:120])
             _write_private(path, made.out.strip() + "\n")
         private = path.read_text().strip()
-        derived = await self.__run([self.__settings.awg, "pubkey"], private + "\n")
-        if not derived.ok or len(derived.out.strip()) != KEY_LENGTH:
-            raise Failed("ключ туннеля не читается")
-        return private, derived.out.strip()
+        return private, await public_key(self.__run, self.__settings.awg, private)
 
     def __masking_packet(self) -> str:
         """The I1 line the installer gave this server's own clients: the links use the same one."""

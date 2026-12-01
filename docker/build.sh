@@ -8,6 +8,7 @@
 #   UBUNTU=26.04 docker/build.sh     on another Ubuntu release (default: the entry's, 24.04)
 #   SOURCE=<repository URL> docker/build.sh   … labelled with the repository they come from (the registry links them to it)
 #   docker/build.sh --list           the names
+#   docker/build.sh control          an image not in the stack yet (UNSHIPPED): only when named
 # One image per container of stack/compose.yml; `links` runs the tunnel's image.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,6 +16,8 @@ TAG=${TAG:-local}
 # the Ubuntu release the images are built on: the entry server's (stack/deploy.sh passes it)
 UBUNTU=${UBUNTU:-24.04}
 NAMES="panel bot dnsgate users agent resolver watch tunnel exits"
+# built only when named: not in the stack yet, so neither the deploy nor --list knows them
+UNSHIPPED="control"
 
 # the system tools a service runs (what `--build-arg APT=` is given)
 apt_of() {
@@ -23,6 +26,7 @@ apt_of() {
         watch)  echo "iptables ipset iproute2 conntrack iputils-ping" ;;
         tunnel) echo "iptables iproute2" ;;
         exits)  echo "openssh-client iproute2 iputils-ping" ;;
+        control) echo "openssl" ;;
         users)  echo "iproute2" ;;
         *)      echo "" ;;
     esac
@@ -38,7 +42,7 @@ target_of() {
 if [ "${1:-}" = "--list" ]; then echo "$NAMES"; exit 0; fi
 if [ $# -gt 0 ]; then wanted="$*"; else wanted=$NAMES; fi
 for name in $wanted; do
-    case " $NAMES " in *" $name "*) ;; *) echo "no such image: $name (there are: $NAMES)" >&2; exit 1 ;; esac
+    case " $NAMES $UNSHIPPED " in *" $name "*) ;; *) echo "no such image: $name (there are: $NAMES $UNSHIPPED)" >&2; exit 1 ;; esac
 done
 for name in $wanted; do
     built=

@@ -12,7 +12,7 @@ from typing import Awaitable, Callable, Mapping
 from pydantic import SecretStr
 
 from awgscale.agent.commands import Command
-from awgscale.core.links import LinkPlan
+from awgscale.core.links import EXIT_LINK_IFACE, LinkPlan
 
 from .agent import Agent
 from .entry import EntryLinks, ExitSide
@@ -93,6 +93,11 @@ PLANS: Mapping[JobKind, tuple[StepPlan, ...]] = {
         StepPlan(StepKey.CLEAN, "Уборка на сервере"),
     ),
 }
+
+
+def stats_firewall_rule(entry_address: str, exit_address: str, port: int) -> str:
+    """The one iptables match that lets the entry ask the exit's stats service, inside the tunnel."""
+    return f"-i {EXIT_LINK_IFACE} -p tcp -s {entry_address} -d {exit_address} --dport {port}"
 
 
 class JobSteps:
@@ -180,7 +185,7 @@ class JobSteps:
         plan = work.plan
         settings = self.__settings
         await self.__ssh.send_file(work.target, settings.remote / "exit-firewall.sh", "/usr/local/sbin/exit-firewall.sh", "755")
-        stats_rule = f"-i awgc -p tcp -s {plan.entry_address} -d {plan.exit_address} --dport {settings.stats_port}"
+        stats_rule = stats_firewall_rule(plan.entry_address, plan.exit_address, settings.stats_port)
         await self.__ssh.script(
             work.target, "firewall.sh", args="arm", timeout=ARM_TIMEOUT,
             env={"SSH_PORT": work.node.ssh_port, "UDP_PORT": work.node.port or plan.udp_port, "STATS_RULE": stats_rule},
