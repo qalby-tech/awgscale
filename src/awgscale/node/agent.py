@@ -1,5 +1,6 @@
 """The node agent proper: takes each new state control gives, applies it (or, in observe, only says what it would
-change), keeps what it applied, and reports. A firewall change is on trial until a report gets through;
+change), keeps what it applied, and reports. A firewall change is on trial until a report gets through and control answers that it
+reached the exit's SSH from outside;
 when none does in time, the previous firewall and state are put back and that version is not applied again."""
 from __future__ import annotations
 
@@ -12,11 +13,12 @@ from typing import Any, Callable, Protocol
 
 import httpx
 
-from awgscale.control.models import MAX_ERROR_LENGTH, MAX_PENDING, SCHEMA, NodeMode, NodeReport, NodeRole, NodeState
+from awgscale.control.models import MAX_ERROR_LENGTH, MAX_PENDING, SCHEMA, NodeReport, NodeRole, NodeState
 from awgscale.core.ashell import AsyncRunner
 from awgscale.core.clock import utc_now
 from awgscale.core.linkevents import MonitorEnded, link_events
 from awgscale.core.links import EXIT_LINK_IFACE
+from awgscale.core.nodes import NodeMode
 from awgscale.service.logs import SaidOnce
 
 from .cache import Cache
@@ -134,7 +136,7 @@ class NodeAgent:
                     if rejected is not None and rejected.version == state.version:
                         self.__retry = None
                         self.__pending = []
-                        self.__error = f"версия {short(state.version)} не применяется: её файрвол откатан, отчёт не дошёл до control; ждём новую версию"
+                        self.__error = f"версия {short(state.version)} не применяется: её файрвол откатан, control его не подтвердил; ждём новую версию"
                     else:
                         await self.__apply(state, window=True)
         await self.report()
@@ -213,7 +215,7 @@ class NodeAgent:
             self.__scheduler.remove_job(UNDO_JOB)
 
     async def undo_trial(self) -> None:
-        """The trial's time is up and no report got through: the previous firewall and state are put back."""
+        """The trial's time is up and no report was verified: the previous firewall and state are put back."""
         async with self.__lock:
             trial = self.__cache.trial()
             if trial is None:
@@ -245,14 +247,14 @@ class NodeAgent:
         self.__cache.set_trial(None)
         self.__retry = None
         self.__pending = notes
-        self.__error = f"файрвол версии {short(version)} откатан: отчёт не дошёл до control за {self.__settings.rollback_seconds:g} с"
+        self.__error = f"файрвол версии {short(version)} откатан: за {self.__settings.rollback_seconds:g} с отчёт не дошёл до control или control не достучался до SSH сервера снаружи"
         log.info("WARN %s", self.__error)
 
     def __confirm(self, trial: Trial) -> None:
         self.__cache.set_applied(trial.state)
         self.__cache.set_trial(None)
         self.__disarm()
-        log.info("state %s: a report got through, the firewall is kept", short(trial.state.version))
+        log.info("state %s: a report got through and control reached SSH from outside, the firewall is kept", short(trial.state.version))
 
     # ── the report ───────────────────────────────────────────────────────────
 
@@ -294,18 +296,24 @@ class NodeAgent:
             sent_bytes=counters.sent_bytes,
             load=load_average(),
             stats_answers=stats_answers,
+            trial=trial.state.version if trial is not None else None,
         )
         return report, trial
 
     async def report(self) -> bool:
-        """Sent to control; one that gets through keeps a firewall on trial. → it got through."""
+        """Sent to control. A firewall on trial is kept only when control answers that it reached the exit's SSH from
+        outside (`verified`): the report getting through proves the way out, not the way in. → it got through."""
         report, trial = await self.build_report()
         try:
-            await self.__control.report(report)
+            accepted = await self.__control.report(report)
         except ControlAway as e:
             self.__said.say(f"WARN the report did not get through: {e}", "report")
             return False
         self.__said.forget("report")
+        if trial is not None and accepted.verified is not True:
+            self.__said.say(f"WARN state {short(trial.state.version)}: control did not reach SSH from outside — the firewall stays on trial", "verified")
+            return True
+        self.__said.forget("verified")
         if trial is not None:
             async with self.__lock:
                 now = self.__cache.trial()

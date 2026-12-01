@@ -1,4 +1,5 @@
-"""The routes of the control service. Every caller is named by its certificate; a node also by its address."""
+"""The routes of the control service. On the links' door (mutual TLS) every caller is named by its certificate, a
+node also by its address; the entry's own door (loopback, a token) is for the exits service and the deploy."""
 from __future__ import annotations
 
 from http import HTTPStatus
@@ -9,12 +10,13 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from .errors import Forbidden
 from .factory import get_service
 from .identity import Caller, CallerKind
-from .models import DIGEST_LENGTH, Accepted, NodeReport, NodesAnswer, NodeState
+from .models import DIGEST_LENGTH, Accepted, Health, NodeReport, NodesAnswer, NodeState, Signed, SignRequest
 from .service import ControlService
 
 Service = Annotated[ControlService, Depends(get_service)]
 
 router = APIRouter(prefix="/v1")
+local_router = APIRouter(prefix="/v1")
 
 
 def caller_of(request: Request) -> Caller:
@@ -62,4 +64,21 @@ async def report(body: NodeReport, index: NodeIndex, service: Service) -> Accept
 
 @router.get("/nodes")
 async def nodes(_: Panel, service: Service) -> NodesAnswer:
+    return service.nodes()
+
+
+# ── the entry's own door ─────────────────────────────────────────────────────
+
+@local_router.get("/health")
+async def health(service: Service) -> Health:
+    return service.health()
+
+
+@local_router.post("/sign")
+async def sign(body: SignRequest, service: Service) -> Signed:
+    return await service.sign(body)
+
+
+@local_router.get("/nodes")
+async def local_nodes(service: Service) -> NodesAnswer:
     return service.nodes()

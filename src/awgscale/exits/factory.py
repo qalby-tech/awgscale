@@ -6,6 +6,7 @@ from functools import lru_cache
 from awgscale.core.ashell import run
 
 from .agent import Agent, SocketAgent
+from .control import ControlDoor
 from .entry import EntryLinks
 from .registry import DatabaseKeyValue, FileKeyValue, KeyValue, Registry
 from .service import ExitsService
@@ -29,7 +30,7 @@ def build_service(settings: ExitsSettings, agent: Agent) -> ExitsService:
         registry=registry,
         ssh=ssh,
         entry=entry,
-        steps=JobSteps(settings, ssh, entry, registry, agent),
+        steps=JobSteps(settings, ssh, entry, registry, agent, ControlDoor(settings)),
     )
 
 

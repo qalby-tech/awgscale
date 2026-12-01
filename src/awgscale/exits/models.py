@@ -135,6 +135,7 @@ class StepKey(StrEnum):
     PACKAGES = "packages"
     REBOOT = "reboot"
     CLEAN = "clean"
+    NODE = "node"
 
 
 class StepState(StrEnum):

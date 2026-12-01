@@ -8,6 +8,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from awgscale.core.nodes import NodeMode
+
 PACKAGE_REMOTE = Path(__file__).parent / "remote"
 
 
@@ -31,6 +33,18 @@ class ExitsSettings(BaseSettings):
     port: int = Field(default=8793, ge=1, le=65535, description="Port the service listens on")
     wait: float = Field(default=1, ge=0, description="Seconds between two looks while a step waits for something; 0 is do not wait (the tests)")
     stats_port: int = Field(default=9101, ge=1, le=65535, description="Where an exit's stats service listens, inside its tunnel")
+    control_url: str = Field(default="http://127.0.0.1:8795", pattern=r"^http://[^/]+$", description="Control's own door on the entry (loopback): it signs the nodes' certificates")
+    control_token_file: Path = Field(default=Path("/run/secrets/control-token"), description="File with the bearer token control's own door asks for")
+    control_port: int = Field(
+        default=8794,
+        ge=1,
+        le=65535,
+        validation_alias="CONTROL_PORT",
+        description="Where control listens for the nodes, on the entry's end of each link: control's own setting, so the two never differ",
+    )
+    node_images: Path = Field(default=Path("/node-images"), description="The node agent's images, one per Ubuntu release (put there by the deploy): awgscale-node-<release>.tar.gz")
+    node_mode: NodeMode = Field(default=NodeMode.OBSERVE, description="The mode a node agent is installed in: observe (says what it would change) or apply")
+    node_report_seconds: float = Field(default=90, gt=0, description="How long a node just installed has to report to control before the step fails")
 
     @property
     def key_file(self) -> Path:

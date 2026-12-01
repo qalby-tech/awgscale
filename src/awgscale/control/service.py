@@ -7,12 +7,16 @@ from datetime import datetime
 from ipaddress import IPv4Address
 from typing import Callable
 
+from awgscale.core.ashell import run
 from awgscale.core.clock import utc_now
 from awgscale.service.errors import Down
 from awgscale.service.logs import SaidOnce
 
-from .compile import Compiler
-from .models import Accepted, NodeReport, NodeRole, NodesAnswer, NodeState, NodeSummary, ReportedNode
+from .ca import Authority
+from .compile import Compiler, PublicSsh
+from .identity import Caller, CallerKind
+from .models import Accepted, Health, NodeReport, NodeRole, NodesAnswer, NodeState, NodeSummary, ReportedNode, Signed, SignRequest
+from .reach import Reach, tcp_reaches
 from .reports import Reports
 from .settings import ControlSettings
 
@@ -22,15 +26,26 @@ Clock = Callable[[], datetime]
 
 
 class ControlService:
-    def __init__(self, settings: ControlSettings, compiler: Compiler, reports: Reports, clock: Clock = utc_now) -> None:
+    def __init__(
+        self,
+        settings: ControlSettings,
+        compiler: Compiler,
+        reports: Reports,
+        clock: Clock = utc_now,
+        reach: Reach = tcp_reaches,
+        authority: Authority | None = None,
+    ) -> None:
         self.__settings = settings
         self.__compiler = compiler
         self.__reports = reports
         self.__clock = clock
+        self.__reach = reach
+        self.__authority = authority or Authority(settings, run)
         self.__said = SaidOnce(log, "compile")
         self.__states: dict[int, NodeState] = {}
         self.__errors: dict[int, str] = {}
         self.__link_addresses: dict[int, IPv4Address] = {}
+        self.__public_ssh: dict[int, PublicSsh] = {}
         self.__compiled: datetime | None = None
         self.__changed = asyncio.Event()          # set, and replaced by a fresh one, when any version changes
 
@@ -62,6 +77,7 @@ class ControlService:
         self.__states = {index: states[index] for index in after}
         self.__errors = dict(compiled.errors)
         self.__link_addresses = dict(compiled.link_addresses)
+        self.__public_ssh = dict(compiled.public_ssh)
         self.__compiled = self.__clock()
         if before != after:
             for index in sorted(set(before) | set(after)):
@@ -104,8 +120,33 @@ class ControlService:
                 return None
 
     async def report(self, index: int, report: NodeReport) -> Accepted:
+        """Kept; and when a firewall is on trial, whether the exit's SSH still takes a connection from outside:
+        the node keeps the change only on that yes."""
         await self.__reports.put(ReportedNode(index=index, report=report, received=self.__clock()))
-        return Accepted()
+        if report.trial is None:
+            return Accepted()
+        return Accepted(verified=await self.ssh_reachable(index))
+
+    async def ssh_reachable(self, index: int) -> bool:
+        """The exit's SSH port answers on its public address, from here. False for an exit whose address is not known."""
+        target = self.__public_ssh.get(index)
+        if target is None:
+            log.info("WARN node %s: a firewall on trial, but its public address is not known — not verified", index)
+            return False
+        reached = await self.__reach(target.address, target.port, self.__settings.reach_seconds)
+        if not reached:
+            log.info("WARN node %s: a firewall on trial, and SSH at %s:%s does not answer — not verified", index, target.address, target.port)
+        return reached
+
+    # ── what the entry's own services ask ────────────────────────────────────
+
+    def health(self) -> Health:
+        return Health(compiled=self.__compiled)
+
+    async def sign(self, request: SignRequest) -> Signed:
+        """A node's certificate, for a request that names that very node. Raises Refused."""
+        certificate = await self.__authority.sign(request.request, Caller(CallerKind.NODE, request.index))
+        return Signed(certificate=certificate, ca=self.__authority.ca_certificate())
 
     # ── what the panel asks ──────────────────────────────────────────────────
 

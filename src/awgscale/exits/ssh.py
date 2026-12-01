@@ -108,6 +108,32 @@ class Ssh:
         if not answer.ok:
             raise Failed(f"файл {os.path.basename(path)} не доставлен на сервер")
 
+    async def stream(self, target: Target, local: Path, command: str, timeout: float) -> Result:
+        """`command` on the exit, its input the file `local` read from disk as it goes: an image is far too big to be
+        held in this process's memory. Never raises for the command; Failed when the file or ssh cannot be opened."""
+        try:
+            source = local.open("rb")
+        except OSError:
+            raise Failed(f"файла {local.name} на входе нет") from None
+        with source:
+            try:
+                child = await asyncio.create_subprocess_exec(
+                    *self.__base(target), command,
+                    stdin=source,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
+                )
+            except OSError:
+                raise Failed("ssh не запустился") from None
+            try:
+                out, err = await asyncio.wait_for(child.communicate(), timeout)
+            except TimeoutError:
+                child.kill()
+                await child.wait()
+                return Result(TIMED_OUT, "", "timed out")
+        return Result(child.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace").strip())
+
     async def install_key(self, target: Target, password: SecretStr) -> None:
         """Log in once with the password and put the key there. The password lives in this
         process's memory and in the environment of one ssh child, nowhere else."""

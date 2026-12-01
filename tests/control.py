@@ -53,18 +53,21 @@ os.environ.update(
     CONTROL_LINKS_DIR=LINKS, CASCADE_DIR=CASCADE, CONTROL_AWG=os.path.join(BIN, "awg"), CONTROL_STATE_FILE=STATE_FILE,
     CONTROL_CA_KEY=os.path.join(PKI, "ca.key"), CONTROL_CA_CERT=os.path.join(PKI, "ca.crt"),
     CONTROL_SERVER_KEY=os.path.join(PKI, "control.key"), CONTROL_SERVER_CERT=os.path.join(PKI, "control.crt"),
-    CONTROL_POLL_SECONDS=str(POLL), CONTROL_BIND="127.0.0.1", CONTROL_PORT=str(PORT),
+    CONTROL_POLL_SECONDS=str(POLL), CONTROL_BIND="127.0.0.1", CONTROL_PORT=str(PORT), CONTROL_TOKEN_FILE=os.path.join(T, "token"),
 )
+with open(os.environ["CONTROL_TOKEN_FILE"], "w") as f:
+    f.write("s3cret-token\n")
 os.environ.pop("EXITS_STATS_PORT", None)
 
 import uvicorn                                                     # noqa: E402  (the environment above must be set first)
 
 from awgscale.control.__main__ import main, server_config         # noqa: E402
-from awgscale.control.app import app                              # noqa: E402
+from awgscale.control.app import app, local_app                   # noqa: E402
 from awgscale.control.compile import Compiler                     # noqa: E402
-from awgscale.control.factory import build_store, get_service     # noqa: E402
+from awgscale.control.factory import build_service, build_store, get_service  # noqa: E402
 from awgscale.control.identity import WithClientName              # noqa: E402
 from awgscale.control.models import NodeState                     # noqa: E402
+from awgscale.control.reach import tcp_reaches                    # noqa: E402
 from awgscale.control.reports import Reports                      # noqa: E402
 from awgscale.control.service import ControlService               # noqa: E402
 from awgscale.control.settings import get_settings                # noqa: E402
@@ -128,7 +131,20 @@ def world(nodes=None, exits=None):
 link_file("awgk1", "10.77.1.2")
 link_file("awgk2", "10.77.2.2")
 world()
-SERVICE = get_service()
+class Reach:
+    """The look at an exit's SSH from outside, as a stand-in: what it answers, and who it was asked about."""
+
+    answer = True
+    asked = []
+
+    async def __call__(self, address, port, timeout):
+        Reach.asked.append((str(address), port, timeout))
+        return Reach.answer
+
+
+SERVICE = build_service(get_settings(), reach=Reach())
+app.dependency_overrides[get_service] = lambda: SERVICE
+local_app.dependency_overrides[get_service] = lambda: SERVICE
 
 
 def versions():
@@ -266,9 +282,19 @@ for name, address, why in (("CN=1", "10.77.2.1", "узел 1 с адреса у�
 code, body = call(ask("CN=1", "10.77.2.1", "POST", "/v1/report", {"mode": "observe"}))
 ok(code == 403, "отчёт не со своего адреса — 403", (code, body))
 
-REPORT = {"applied": first[3], "mode": "observe", "error": None, "pending": ["firewall: tcp 22 → 2222"], "handshake_age_seconds": 12.5, "received_bytes": 1000, "sent_bytes": 2000, "load": 0.25, "stats_answers": True}
+REPORT = {"applied": first[3], "mode": "observe", "error": None, "pending": ["firewall: tcp 22 → 2222"], "handshake_age_seconds": 12.5, "received_bytes": 1000, "sent_bytes": 2000, "load": 0.25, "stats_answers": True,
+          "trial": None}
 code, body = call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", REPORT))
-ok((code, body) == (200, {"ok": True}), "отчёт узла принят", (code, body))
+ok((code, body) == (200, {"ok": True, "verified": None}) and Reach.asked == [], "отчёт узла принят; испытания нет — SSH снаружи не проверяется", (code, body, Reach.asked))
+code, body = call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", {**REPORT, "mode": "apply", "trial": first[3]}))
+ok((code, body) == (200, {"ok": True, "verified": True}) and Reach.asked == [("203.0.113.30", 2222, 3.0)],
+   "отчёт с файрволом на испытании: control проверил SSH выхода 3 снаружи (адрес и порт из реестра, короткое ожидание) — подтверждено", (code, body, Reach.asked))
+Reach.answer = False
+code, body = call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", {**REPORT, "mode": "apply", "trial": first[3]}))
+ok((code, body) == (200, {"ok": True, "verified": False}), "SSH снаружи не ответил — отчёт принят, но не подтверждён", (code, body))
+Reach.answer = True
+ok(call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", {**REPORT, "trial": "abc"}))[0] == 422, "версия на испытании не по форме — 422")
+code, body = call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", REPORT))
 ok(call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", {**REPORT, "index": 1}))[0] == 422 and call(ask("CN=3", "10.77.2.1", "POST", "/v1/report", {"mode": "fix"}))[0] == 422,
    "отчёт не по форме (лишнее поле, чужой режим) — 422")
 code, body = call(ask("CN=panel", "127.0.0.1", "GET", "/v1/nodes"))
@@ -284,6 +310,22 @@ call(fresh.load())
 ok(fresh.last(3) is not None and fresh.last(3).report.model_dump(mode="json") == REPORT, "после перезапуска последний отчёт узла на месте")
 for found in CLIENTS.values():
     call(found.aclose())
+
+
+
+async def real_reach():
+    listener = await asyncio.start_server(lambda reader, writer: writer.close(), "127.0.0.1", 0)
+    open_port = listener.sockets[0].getsockname()[1]
+    reached = await tcp_reaches(__import__("ipaddress").IPv4Address("127.0.0.1"), open_port, 2)
+    listener.close()
+    await listener.wait_closed()
+    started = time.monotonic()
+    closed = await tcp_reaches(__import__("ipaddress").IPv4Address("127.0.0.1"), free_port(), 2)
+    return reached, closed, time.monotonic() - started
+
+
+reached, closed, took = call(real_reach())
+ok(reached is True and closed is False and took < 1, "настоящая проверка: открытый порт — да, закрытый — нет и сразу", (reached, closed, took))
 
 # 4. the CA: made once; a request is signed only for an exit's number or the panel
 PEM_CA = os.path.join(PKI, "ca.crt")
@@ -346,6 +388,34 @@ _, csr = request("multi")
 subprocess.run(["openssl", "req", "-new", "-key", os.path.join(T, "multi.key"), "-out", csr, "-subj", "/O=evil/CN=9"], check=True, capture_output=True)
 ok(run_main(["sign", csr])[0] == 1, "запрос с лишними частями имени не подписывается")
 ok(run_main(["sign"])[0] == 2 and run_main(["nonsense"])[0] == 2, "неверный вызов — код 2")
+
+# the entry's own door: the exits service sends a node's request with the token, for that very node
+LOCAL = httpx.AsyncClient(transport=httpx.ASGITransport(app=local_app), base_url="http://control")
+
+
+async def local(method, path, body=None, token="s3cret-token"):
+    answer = await LOCAL.request(method, path, json=body, headers={"Authorization": "Bearer " + token} if token else {})
+    return answer.status_code, (answer.json() if answer.content else None)
+
+
+DOOR = os.path.join(T, "door")
+os.makedirs(DOOR)
+_, three_csr = request("3", DOOR)
+code, body = call(local("POST", "/v1/sign", {"index": 3, "request": open(three_csr).read()}))
+three_text = subprocess.run(["openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"], input=body["certificate"] if code == 200 else "", capture_output=True, text=True).stdout
+ok(code == 200 and three_text.strip() == "subject=CN=3" and body["ca"] == open(PEM_CA).read(), "входная дверь: запрос узла 3 подписан, к сертификату приложен CA", (code, body))
+code, body = call(local("POST", "/v1/sign", {"index": 4, "request": open(three_csr).read()}))
+ok(code == 400 and "not the node it is sent for" in body["error"], "запрос с CN=3, присланный для узла 4, не подписывается", (code, body))
+_, panel_csr = request("panel", DOOR)
+ok(call(local("POST", "/v1/sign", {"index": 3, "request": open(panel_csr).read()}))[0] == 400, "запрос панели через дверь для узлов не подписывается")
+ok(call(local("POST", "/v1/sign", {"index": 3, "request": open(three_csr).read()}, token="wrong"))[0] == 401 and call(local("GET", "/v1/health", token=None))[0] == 401,
+   "без верного токена — 401")
+code, body = call(local("GET", "/v1/health"))
+ok(code == 200 and body["ok"] is True and body["compiled"], "здоровье: сервис отвечает, состояния собраны", (code, body))
+code, body = call(local("GET", "/v1/nodes"))
+ok(code == 200 and [node["index"] for node in body["nodes"]] == [1, 3], "входная дверь отдаёт и список узлов (сервис выходов ждёт там первый отчёт)", (code, body))
+ok(call(local("POST", "/v1/sign", {"index": 60, "request": "x"}))[0] == 422, "номер узла вне 1…50 — 422")
+call(LOCAL.aclose())
 
 # a CA of somebody else, with a node 9 of its own
 foreign_key = os.path.join(OTHER, "ca.key")

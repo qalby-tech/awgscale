@@ -34,6 +34,12 @@ watch_answers() { probe_json http://127.0.0.1:8791/v1/health "$PROBE_STACK/watch
 # the exits service: it lists the exits it looks after
 exits_answer() { probe_json http://127.0.0.1:8793/v1/nodes "$PROBE_STACK/exits-secret/token" 'answer["ok"] is True and isinstance(answer["nodes"], dict)'; }
 
+# control: its own door answers with the states compiled, and its door for the nodes (mutual TLS) takes connections
+control_answers() {
+    probe_json http://127.0.0.1:8795/v1/health "$PROBE_STACK/control-secret/token" 'answer["ok"] is True and bool(answer["compiled"])' \
+        && "$PROBE_PYTHON" -c 'import socket, sys; socket.create_connection(("127.0.0.1", 8794), timeout=3).close()' 2>/dev/null
+}
+
 # the resolver's keeper says the resolver listens where it must
 keeper_answers() { probe_json http://127.0.0.1:8792/v1/health "$PROBE_STACK/resolver-secret/token" 'answer["listening"] is True'; }
 

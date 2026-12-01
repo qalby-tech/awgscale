@@ -27,7 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [panel, bot, dnsgate, users, agent, resolver, watch, tunnel, exits]
+        # control runs on the entry; node runs on the exits (on the same release: the deploy takes it only for one)
+        name: [panel, bot, dnsgate, users, agent, resolver, watch, tunnel, exits, control, node]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3

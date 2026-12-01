@@ -176,7 +176,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler        # noqa: E402
 from awgscale.control.__main__ import main as control_main        # noqa: E402
 from awgscale.control.__main__ import server_config               # noqa: E402
 from awgscale.control.app import app                              # noqa: E402
-from awgscale.control.factory import get_service                  # noqa: E402
+from awgscale.control.factory import build_service, get_service   # noqa: E402
 from awgscale.control.identity import WithClientName              # noqa: E402
 from awgscale.control.models import FirewallState, LinkPeer, LinkState, NodeMode, NodeState  # noqa: E402
 from awgscale.control.settings import get_settings as control_settings  # noqa: E402
@@ -275,7 +275,19 @@ def world(ssh_port=22, endpoint_port=47219):
     return SERVICE.state(9)
 
 
-SERVICE = get_service()
+class Reach:
+    """Control's look at the exit's SSH from outside, as a stand-in: what it answers, and who it was asked about."""
+
+    answer = True
+    asked = []
+
+    async def __call__(self, address, port, timeout):
+        Reach.asked.append((str(address), port))
+        return Reach.answer
+
+
+SERVICE = build_service(control_settings(), reach=Reach())
+app.dependency_overrides[get_service] = lambda: SERVICE              # the routes ask this service, with the stand-in look
 FIRST = world()
 ok(FIRST.link == LINK and FIRST.firewall.extra_v4 == [STATS_RULE], "control собирает для узла 9 ту связь и тот файрвол, что сделали link.sh и firewall.sh", FIRST)
 
@@ -417,6 +429,7 @@ report = reported()
 ok(report["applied"] == SECOND.version and report["mode"] == "apply" and report["error"] is None and len(report["pending"]) == 3,
    "отчёт: применена новая версия, сказано, что изменилось", report)
 ok(CACHE.applied().version == SECOND.version and CACHE.trial() is None, "отчёт дошёл — файрвол оставлен, состояние сохранено (state.json)")
+ok(Reach.asked == [("203.0.113.90", 2222)], "файрвол на испытании: control проверил SSH выхода снаружи — его адрес и порт из реестра", Reach.asked)
 before = len(calls())
 call(node.take(call(client.state(None))))
 ok(len(calls()) == before and files() == (link_text, firewall_text) and reported()["pending"] == [], "второе применение той же версии ничего не меняет и не запускает",
@@ -466,6 +479,27 @@ before = len(calls())
 call(node.take(call(client.state(None))))
 ok(len(calls()) == before and files()[1] == APPLIED_FIREWALL and "не применяется" in reported()["error"], "откатанная версия снова не применяется — ждём новую", reported())
 stop_agents()
+
+# 6b. a report that gets through, but control does not reach SSH from outside: the change is put back all the same
+Reach.answer = False
+Reach.asked.clear()
+node, client = agent(NodeMode.APPLY)
+call(node.start())
+UNVERIFIED = world(ssh_port=2210, endpoint_port=47220)
+call(node.take(call(client.state(None))))
+report = reported()
+ok(report["trial"] == UNVERIFIED.version and Reach.asked == [("203.0.113.90", 2210)] and CACHE.trial() is not None and CACHE.applied().version == SECOND.version,
+   "отчёт дошёл, но SSH снаружи не ответил: файрвол остаётся на испытании, отчёт называет версию на испытании", (report, Reach.asked))
+call(node.report())
+ok(CACHE.trial() is not None and len(Reach.asked) == 2, "и следующий дошедший отчёт его не оставляет, пока control не подтвердит", Reach.asked)
+wait(ROLLBACK + 0.7)
+ok(files() == (APPLIED_LINK, APPLIED_FIREWALL) and CACHE.trial() is None and CACHE.rejected().version == UNVERIFIED.version,
+   "без подтверждения от control файрвол откатан в срок, хотя отчёты доходили", files())
+call(node.report())
+report = reported()
+ok(report["trial"] is None and "SSH" in (report["error"] or "") and len(Reach.asked) == 2, "после отката: испытания нет, control SSH больше не проверяет, в отчёте — почему откат", report)
+stop_agents()
+Reach.answer = True
 
 # 7. the trial survives a restart ─────────────────────────────────────────────
 FOURTH = world(ssh_port=2201, endpoint_port=47220)

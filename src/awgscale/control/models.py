@@ -9,7 +9,8 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from awgscale.core.links import EXIT_LINK_IFACE
+from awgscale.core.links import EXIT_LINK_IFACE, MAX_EXIT_INDEX
+from awgscale.core.nodes import NodeMode
 from awgscale.exits.entry import KEY_LENGTH
 
 SCHEMA = 1                      # the shape of NodeState; a node refuses a schema it does not know
@@ -21,6 +22,7 @@ MAX_MTU = 9000
 MAX_PENDING = 100
 MAX_ERROR_LENGTH = 500
 DIGEST_LENGTH = 64              # a sha256 in hex
+MAX_REQUEST_LENGTH = 8192       # a certificate request in PEM: an EC one is under a kilobyte
 
 
 class NodeRole(StrEnum):
@@ -29,13 +31,6 @@ class NodeRole(StrEnum):
     EXIT = "exit"
     EDGE = "edge"
     ENTRY_HOME = "entry-home"
-
-
-class NodeMode(StrEnum):
-    """How a node agent treats a state: says what it would change, or changes it."""
-
-    OBSERVE = "observe"
-    APPLY = "apply"
 
 
 # ── the state ────────────────────────────────────────────────────────────────
@@ -127,6 +122,12 @@ class NodeReport(BaseModel):
     sent_bytes: int = Field(default=0, ge=0, description="Bytes the link sent")
     load: float = Field(default=0, ge=0, description="The server's load average over one minute")
     stats_answers: bool | None = Field(default=None, description="The stats service answered at its address in the state; None before the node asked")
+    trial: str | None = Field(
+        default=None,
+        min_length=DIGEST_LENGTH,
+        max_length=DIGEST_LENGTH,
+        description="The version whose firewall is on trial: control answers whether the exit's SSH is reachable from outside; None without a trial",
+    )
 
 
 class ReportedNode(BaseModel):
@@ -157,3 +158,30 @@ class NodesAnswer(BaseModel):
 
 class Accepted(BaseModel):
     ok: bool = Field(default=True, description="Always true: a refusal has another shape")
+    verified: bool | None = Field(
+        default=None,
+        description="A report with a firewall on trial: the exit's SSH port answered from the entry on its public address (the node keeps the change only "
+        "on true); None: nothing was on trial",
+    )
+
+
+# ── what the entry's own services ask (loopback, with a token) ───────────────
+
+class SignRequest(BaseModel):
+    """A node's certificate request, sent by the exits service that made it on the exit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    index: int = Field(ge=1, le=MAX_EXIT_INDEX, description="The exit the request must name (CN = this number)")
+    request: str = Field(min_length=1, max_length=MAX_REQUEST_LENGTH, description="The certificate request (PEM)")
+
+
+class Signed(BaseModel):
+    ok: bool = Field(default=True, description="Always true: a refusal has another shape")
+    certificate: str = Field(description="The node's certificate, signed by control's CA (PEM)")
+    ca: str = Field(description="Control's CA certificate (PEM): the node checks control against it")
+
+
+class Health(BaseModel):
+    ok: bool = Field(default=True, description="Always true: a service that cannot answer does not")
+    compiled: AwareDatetime | None = Field(description="When the states were last compiled well; None before the first")

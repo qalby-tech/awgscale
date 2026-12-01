@@ -7,17 +7,19 @@
 #   TAG=test docker/build.sh         … tagged awgscale-<name>:test
 #   UBUNTU=26.04 docker/build.sh     on another Ubuntu release (default: the entry's, 24.04)
 #   SOURCE=<repository URL> docker/build.sh   … labelled with the repository they come from (the registry links them to it)
-#   docker/build.sh --list           the names
-#   docker/build.sh control node     images not in the stack yet (UNSHIPPED): only when named
+#   docker/build.sh --list           the names (the entry's stack)
+#   docker/build.sh --exit-list      the images that run on the exits, not on the entry (EXIT_ONLY)
+#   TAG=ubuntu-24.04 UBUNTU=24.04 docker/build.sh node   one of those: built only when named, on the
+#                                    exit's own release (stack/deploy.sh builds one per NODE_RELEASES)
 # One image per container of stack/compose.yml; `links` runs the tunnel's image.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 TAG=${TAG:-local}
 # the Ubuntu release the images are built on: the entry server's (stack/deploy.sh passes it)
 UBUNTU=${UBUNTU:-24.04}
-NAMES="panel bot dnsgate users agent resolver watch tunnel exits"
-# built only when named: not in the stack yet, so neither the deploy nor --list knows them
-UNSHIPPED="control node"
+NAMES="panel bot dnsgate users agent resolver watch tunnel exits control"
+# built only when named: they run on the exits (the exits service sends them there), not in the entry's stack
+EXIT_ONLY="node"
 
 # the system tools a service runs (what `--build-arg APT=` is given)
 apt_of() {
@@ -41,9 +43,10 @@ target_of() {
 }
 
 if [ "${1:-}" = "--list" ]; then echo "$NAMES"; exit 0; fi
+if [ "${1:-}" = "--exit-list" ]; then echo "$EXIT_ONLY"; exit 0; fi
 if [ $# -gt 0 ]; then wanted="$*"; else wanted=$NAMES; fi
 for name in $wanted; do
-    case " $NAMES $UNSHIPPED " in *" $name "*) ;; *) echo "no such image: $name (there are: $NAMES $UNSHIPPED)" >&2; exit 1 ;; esac
+    case " $NAMES $EXIT_ONLY " in *" $name "*) ;; *) echo "no such image: $name (there are: $NAMES $EXIT_ONLY)" >&2; exit 1 ;; esac
 done
 for name in $wanted; do
     built=

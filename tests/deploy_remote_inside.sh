@@ -48,6 +48,8 @@ case "$1" in
         if [ ! -e "/ctl/stuck.$service" ]; then echo "$image" > "/ctl/image.$container"; cp "/ctl/newid.$image" "/ctl/runid.$container" 2>/dev/null || rm -f "/ctl/runid.$container"; fi ;;
       *"compose.yml.next config -q"*) [ ! -e /ctl/compose-refused ] || exit 1 ;;
       *store-init*)                   echo '{"ok": true, "moved": false}' ;;
+      # control's CA, as ca-init makes it (in the stack's directory: the command runs there)
+      *"awgscale.control ca-init"*)   [ ! -e /ctl/ca-fails ] || exit 1; mkdir -p /opt/vpn-stack/control-pki; echo made > /opt/vpn-stack/control-pki/ca.key ;;
     esac ;;
 esac
 exit 0
@@ -64,6 +66,7 @@ probe() { [ ! -e "/ctl/fail.$1" ]; }
 users_answer() { probe users; }
 watch_answers() { probe watch; }
 exits_answer() { probe exits; }
+control_answers() { probe control; }
 dns_answers() { probe dns; }
 resolver_asks() { probe resolver; }
 agent_asks() { probe agent; }
@@ -100,12 +103,12 @@ fresh() {
     echo old-unit > /etc/systemd/system/cascade-apply.service
     echo "old gate" > boot/gate.pyz; echo "old proven gate" > boot/gate.pyz.proven; echo "old safety net" > boot/deadman.sh
     echo routing > traefik/dynamic.yml; echo routing-new > traefik/dynamic.yml.next; echo static > traefik/traefik.yml; echo static > traefik/traefik.yml.next
-    for name in agent users watch exits resolver tunnel links bot panel; do echo "awgscale-$name:local" > /ctl/image.vpn-$name; done
+    for name in agent users watch exits control resolver tunnel links bot panel; do echo "awgscale-$name:local" > /ctl/image.vpn-$name; done
     echo "awgscale-dnsgate:local" > /ctl/image.smartdns; echo "traefik:v3" > /ctl/image.traefik
     echo "iptables v1.8.11 (nf_tables)" > /ctl/iptables.host; echo "iptables v1.8.11 (nf_tables)" > /ctl/iptables.image
     : > /ctl/log
 }
-deploy() { RC=0; OUT=$(cd / && SERVICES="$1" OLD_PORTS=8443 EXIT_NET=172.30.99.0/24 PATH=/stub:$PATH bash /remote.sh 2>&1) || RC=$?; }
+deploy() { RC=0; OUT=$(cd / && SERVICES="$1" PROFILES="${2:-}" OLD_PORTS=8443 EXIT_NET=172.30.99.0/24 PATH=/stub:$PATH bash /remote.sh 2>&1) || RC=$?; }
 ups() { grep -E '^docker compose( -f [^ ]+)? up ' /ctl/log | sed -E 's/^docker compose //' | tr '\n' ';'; }
 log() { grep -cE -- "$1" /ctl/log; }
 R=/opt/vpn-stack
@@ -165,6 +168,21 @@ fresh; deploy "exits"
 fresh; echo fail > /ctl/fail.exits; deploy "exits"
 [ "$RC" != 0 ] && grep -q "WAY BACK for exits.*compose.yml.prev up -d --no-deps exits" <<<"$OUT"; ok $? "exits не ответил: код выхода не ноль, путь назад напечатан"
 
+# control: its CA is made the first time only, before it starts; the port for the nodes is opened on the links only
+fresh; deploy "control" "cascade"
+a=$(grep -n 'awgscale.control ca-init' /ctl/log | cut -d: -f1); b=$(grep -n 'up -d --no-deps control' /ctl/log | cut -d: -f1)
+[ "$RC" = 0 ] && [ "$(ups)" = "up -d --no-deps control;" ] && [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && [ "$(stat -c %a $R/control-pki)" = 700 ] && grep -q "its CA is made" <<<"$OUT"
+ok $? "control: первый раз — CA (ca-init) до запуска, каталог только для root; пересоздан только он ($(ups))"
+[ "$(log "ufw allow in on awgk\+ to any port 8794 proto tcp")" = 1 ] && [ "$(log 'ufw allow .*8794' )" = 1 ]; ok $? "ufw: порт control 8794 открыт только на связях с выходами (awgk+)"
+cp /src/stack/compose.yml $R/compose.yml.next; deploy "control" "cascade"
+[ "$RC" = 0 ] && [ "$(log 'awgscale.control ca-init')" = 1 ] && [ "$(cat $R/control-pki/ca.key)" = made ]; ok $? "повторная выкладка control: CA есть — ca-init не запускается, CA не тронут"
+fresh; deploy "panel"
+[ "$RC" = 0 ] && [ "$(log 'ufw .*8794')" = 0 ]; ok $? "без cascade порт control в ufw не открывается"
+fresh; : > /ctl/ca-fails; deploy "control" "cascade"
+[ "$RC" != 0 ] && [ -z "$(ups)" ] && grep -q "control's CA was not made" <<<"$OUT"; ok $? "CA не сделан — control не запускается"
+fresh; echo fail > /ctl/fail.control; deploy "control" "cascade"
+[ "$RC" != 0 ] && grep -q "WAY BACK for control.*compose.yml.prev up -d --no-deps control" <<<"$OUT"; ok $? "control не ответил: код выхода не ноль, путь назад напечатан"
+
 # 5. the resolver: the one before is started again when the new one is silent
 fresh; deploy "resolver"
 [ "$RC" = 0 ] && [ "$(ups)" = "up -d --no-deps resolver;" ]; ok $? "resolver: пересоздан только он"
@@ -193,8 +211,8 @@ fresh; deploy "traefik"
 [ "$RC" = 0 ] && [ "$(ups)" = "up -d --no-deps traefik;" ] && [ "$(cat $R/traefik/dynamic.yml)" = routing-new ] && [ "$(cat $R/traefik/dynamic.yml.prev)" = routing ] && [ "$(log 'compose restart traefik')" = 0 ]; ok $? "traefik: маршруты перечитаны на лету, контейнер не перезапущен (статическая настройка та же)"
 fresh; echo static-new > $R/traefik/traefik.yml.next; deploy "traefik"
 [ "$RC" = 0 ] && [ "$(log 'compose restart traefik')" = 1 ] && [ "$(cat $R/traefik/traefik.yml)" = static-new ]; ok $? "traefik: статическая настройка изменилась — перезапущен"
-fresh; deploy "agent users watch exits resolver panel bot smartdns traefik"
-[ "$RC" = 0 ] && [ "$(ups)" = "up -d --no-deps users;up -d --no-deps agent;up -d --no-deps exits;up -d --no-deps watch;up -d --no-deps resolver;up -d --no-deps panel;up -d --no-deps bot;up -d --no-deps smartdns;up -d --no-deps traefik;" ]
-ok $? "всё сразу: порядок users → agent → exits → watch → resolver → panel → bot → smartdns → traefik, каким бы ни был порядок имён (агент — раньше сервисов, которые он спрашивает)"
+fresh; deploy "agent users watch control exits resolver panel bot smartdns traefik"
+[ "$RC" = 0 ] && [ "$(ups)" = "up -d --no-deps users;up -d --no-deps agent;up -d --no-deps exits;up -d --no-deps control;up -d --no-deps watch;up -d --no-deps resolver;up -d --no-deps panel;up -d --no-deps bot;up -d --no-deps smartdns;up -d --no-deps traefik;" ]
+ok $? "всё сразу: порядок users → agent → exits → control → watch → resolver → panel → bot → smartdns → traefik, каким бы ни был порядок имён (агент — раньше сервисов, которые он спрашивает)"
 fresh; : > /ctl/compose-refused; deploy "panel"
 [ "$RC" != 0 ] && grep -q 'an earlier deploy' $R/compose.yml && [ -z "$(ups)" ] && [ ! -e $R/compose.yml.prev ]; ok $? "compose.yml, который Docker Compose не принимает, не берётся в работу и ничего не запускает"

@@ -75,13 +75,22 @@ class EntrySide:
     exit_port: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class PublicSsh:
+    """Where an exit's SSH answers from outside: its public address and port, as the registry has them."""
+
+    address: IPv4Address
+    port: int
+
+
 @dataclass(slots=True)
 class Compiled:
-    """One compile: the states that could be made, why the others could not, and each exit's link address."""
+    """One compile: the states that could be made, why the others could not, each exit's link address and its SSH."""
 
     states: dict[int, NodeState] = field(default_factory=dict)
     errors: dict[int, str] = field(default_factory=dict)
     link_addresses: dict[int, IPv4Address] = field(default_factory=dict)
+    public_ssh: dict[int, PublicSsh] = field(default_factory=dict)
 
 
 class Compiler:
@@ -161,6 +170,7 @@ class Compiler:
                 compiled.errors[index] = "в cascade.conf адрес туннеля этого выхода — не IPv4-адрес"
                 continue
             compiled.link_addresses[index] = link.exit_address
+            compiled.public_ssh[index] = PublicSsh(address=nodes[index].address, port=nodes[index].ssh_port)
             try:
                 compiled.states[index] = await self.exit_state(index, nodes[index], link)
             except Failed as e:

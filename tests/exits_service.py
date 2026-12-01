@@ -3,6 +3,9 @@
 `ssh`, `ip`, `ping` and `awg` are stand-ins that write down what they were asked
 and answer as a healthy (or, on request, a broken) new server would."""
 import asyncio
+import base64
+import gzip
+import http.server
 import io
 import json
 import logging
@@ -29,6 +32,16 @@ for f in ("server.py", "Dockerfile"):
     shutil.copy(os.path.join(PKG_REMOTE, "stats", f), os.path.join(REMOTE, "stats"))
 LOG, PLAN = os.path.join(T, "calls.jsonl"), os.path.join(T, "plan.json")
 PW = "s3cret-Pa55 word"
+IMAGES = os.path.join(T, "node-images")
+os.makedirs(IMAGES)
+EXIT_IMAGE = os.path.join(T, "exit-image")              # the fingerprint of the node image the exit has, once it was loaded
+IPTABLES = "iptables v1.8.10 (nf_tables)"
+with open(os.path.join(IMAGES, "awgscale-node-24.04.tar.gz"), "wb") as f:
+    f.write(gzip.compress(b"print-2404"))               # the stand-in docker load keeps what it unpacks as the image's fingerprint
+with open(os.path.join(IMAGES, "awgscale-node-24.04.print"), "w") as f:
+    f.write("print-2404\n")
+with open(os.path.join(IMAGES, "awgscale-node-24.04.iptables"), "w") as f:
+    f.write(IPTABLES + "\n")
 
 
 def tool(name, body):
@@ -41,10 +54,12 @@ def tool(name, body):
 tool("ssh", f'''#!/usr/bin/env python3
 import json, os, sys
 plan = json.load(open({PLAN!r})) if os.path.exists({PLAN!r}) else {{}}
-argv, data = sys.argv[1:], (sys.stdin.read() if not sys.stdin.isatty() else "")
+argv, raw = sys.argv[1:], (sys.stdin.buffer.read() if not sys.stdin.isatty() else b"")
+data = raw.decode(errors="replace")
 cmd = argv[-1]
 what = "?"
-if "authorized_keys" in cmd: what = "key"
+if "docker load" in cmd: what = "image"
+elif "authorized_keys" in cmd: what = "key"
 elif cmd == "echo @@OK": what = "login"
 elif "base64 -d" in cmd: what = "file:" + cmd.split(" > ")[1].split(".new")[0]
 elif "systemctl reboot" in cmd: what = "reboot"
@@ -68,6 +83,16 @@ elif what == "link.sh":
     for i in range(13): print("@@PARAM K%d = %d" % (i, i))
     print("@@OK awgc")
 elif what == "update.sh": print("@@REBOOT нужна"); print("@@OK обновлено пакетов: 7")
+elif what == "image":
+    import gzip
+    open({EXIT_IMAGE!r}, "w").write(gzip.decompress(raw).decode()); print("@@OK")
+elif what == "node.sh:facts":
+    print("@@RELEASE " + plan.get("release", "24.04")); print("@@IPTABLES " + plan.get("iptables", {IPTABLES!r}))
+    has = os.path.exists({EXIT_IMAGE!r}) and "IMAGE=awgscale-node:ubuntu-" in cmd
+    print("@@PRINT " + (open({EXIT_IMAGE!r}).read() if has else "none")); print("@@OK")
+elif what == "node.sh:request":
+    import base64
+    print("@@CSR " + base64.b64encode(b"-----BEGIN CERTIFICATE REQUEST-----\\nCN=" + cmd.split("INDEX=")[1].split()[0].encode() + b"\\n").decode()); print("@@OK")
 elif what == "after-reboot": print("1"); print("active")
 elif what == "?": sys.exit(3)
 else: print("@@OK fine")
@@ -85,6 +110,43 @@ exit 0
 ''')
 tool("ping", "#!/bin/sh\nexit 0\n")
 tool("awg", '#!/bin/sh\n[ "$1" = genkey ] && echo "' + "k" * 43 + '="\n[ "$1" = pubkey ] && { cat >/dev/null; echo "' + "U" * 43 + '="; }\nexit 0\n')
+CONTROL = {"sign_fails": None, "reports": True, "signed": []}
+
+
+class Control(http.server.BaseHTTPRequestHandler):
+    """Control's own door as a stand-in: signs with a made-up certificate, and says each node reported just now."""
+
+    def log_message(self, *args):
+        pass
+
+    def answer(self, code, body):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers.get("Authorization") != "Bearer control-token":
+            return self.answer(401, {"ok": False, "error": "unauthorized"})
+        CONTROL["signed"].append(body)
+        if CONTROL["sign_fails"]:
+            return self.answer(400, {"ok": False, "error": CONTROL["sign_fails"]})
+        self.answer(200, {"ok": True, "certificate": "CERT for " + str(body["index"]), "ca": "THE CA"})
+
+    def do_GET(self):
+        moment = __import__("datetime").datetime.now(__import__("datetime").UTC).isoformat()
+        nodes = [{"index": i, "role": "exit", "version": None, "reported": moment if CONTROL["reports"] else None} for i in range(1, 10)]
+        self.answer(200, {"ok": True, "compiled": moment, "nodes": nodes})
+
+
+CONTROL_SERVER = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Control)
+threading.Thread(target=CONTROL_SERVER.serve_forever, daemon=True).start()
+with open(os.path.join(T, "control-token"), "w") as f:
+    f.write("control-token\n")
+os.environ.update(EXITS_CONTROL_URL=f"http://127.0.0.1:{CONTROL_SERVER.server_address[1]}", EXITS_CONTROL_TOKEN_FILE=os.path.join(T, "control-token"), EXITS_NODE_IMAGES=IMAGES)
+os.environ.pop("CONTROL_PORT", None)
 os.environ.update(PATH=BIN + ":" + os.environ["PATH"], EXITS_DIR=DIR, EXITS_SECRET=SECRET, EXITS_REMOTE=REMOTE, EXITS_PPA_KEY=os.path.join(REMOTE, "prepare.sh"),
                   EXITS_ENTRY_ADDR="198.51.100.7", EXITS_SSH=os.path.join(BIN, "ssh"), EXITS_AWG=os.path.join(BIN, "awg"), EXITS_STATE_FILE=os.path.join(T, "state.json"),
                   EXITS_WAIT="0", EXITS_CLIENT_CONF=os.path.join(DIR, "awg0.conf"), EXITS_TOKEN_FILE=os.path.join(T, "token"))
@@ -202,10 +264,19 @@ everything = lambda: json.dumps([[c["argv"], c["cmd"]] for c in calls()]) + open
 # 1. a new server, with its password
 plan(password=PW)
 r, job = run(S.op_add, ADD)
-ok(r == {"ok": True, "started": True} and job["state"] == "done" and [s["state"] for s in job["steps"]] == ["done"] * 8, "новый сервер с паролем: все восемь шагов пройдены", job)
+ok(r == {"ok": True, "started": True} and job["state"] == "done" and [s["state"] for s in job["steps"]] == ["done"] * 9, "новый сервер с паролем: все девять шагов пройдены", job)
 w = whats()
-ok(w[0] == "key" and w[1] == "login" and w.index("prepare.sh") < w.index("link.sh") < w.index("firewall.sh:arm") < w.index("firewall.sh:keep") < w.index("stats.sh"),
-   "порядок на сервере: ключ, вход по ключу, пакеты, туннель, файрвол (включить → подтвердить), мониторинг", w)
+ok(w[0] == "key" and w[1] == "login" and w.index("prepare.sh") < w.index("link.sh") < w.index("firewall.sh:arm") < w.index("firewall.sh:keep") < w.index("stats.sh")
+   < w.index("node.sh:facts") < w.index("image") < w.index("node.sh:request") < w.index("node.sh:install"),
+   "порядок на сервере: ключ, вход по ключу, пакеты, туннель, файрвол (включить → подтвердить), мониторинг, агент узла (образ, запрос, установка)", w)
+ok([s["key"] for s in job["steps"]][-3:] == ["attach", "up", "node"] and job["steps"][-1]["title"] == "Агент узла",
+   "шаг «Агент узла» — последний: вход отвечает узлу по связи, только когда выход в каскаде", job["steps"])
+install = next(c for c in calls() if c["what"] == "node.sh:install")
+ok("IMAGE=awgscale-node:ubuntu-24.04" in install["cmd"] and "CONTROL_URL=https://10.77.2.2:8794" in install["cmd"] and "MODE=observe" in install["cmd"]
+   and "CERT_B64=" + base64.b64encode(b"CERT for 2").decode() in install["cmd"] and "CA_B64=" + base64.b64encode(b"THE CA").decode() in install["cmd"],
+   "узлу переданы образ его выпуска, адрес control на входном конце его связи, режим observe, сертификат и CA", install["cmd"][:400])
+ok(CONTROL["signed"] == [{"index": 2, "request": "-----BEGIN CERTIFICATE REQUEST-----\nCN=2\n"}], "control подписал запрос, сделанный на выходе, для выхода 2", CONTROL["signed"])
+ok(open(EXIT_IMAGE).read() == "print-2404", "образ агента узла загружен на выход (docker load из файла входа)")
 ok(w[w.index("firewall.sh:arm") + 1] == "login", "между включением файрвола и его подтверждением — новый вход по SSH", w)
 ok(ATTACHED == [{"index": 2, "name": "exit3-de", "weight": 2}], "к каскаду выход подключён один раз, с именем и долей", ATTACHED)
 key = calls()[0]
@@ -229,6 +300,36 @@ plan(password=PW)
 before = open(os.path.join(DIR, "awgk2.conf")).read()
 r, job = run(S.op_add, ADD)
 ok(job["state"] == "done" and open(os.path.join(DIR, "awgk2.conf")).read() == before and "ip link del awgk2" not in open(os.path.join(T, "ip.log")).read(), "повтор того же запроса: связь не пересоздаётся", open(os.path.join(T, "ip.log")).read())
+ok("image" not in whats() and "node.sh:install" in whats(), "повтор: образ агента уже на выходе и не отправляется снова; установка повторена (она сама не пересоздаёт работающий контейнер)", whats())
+
+# 2a. the node step, when something is not right: the job stops there (the exit is attached already); started again, it goes on
+for trouble, flags, words in (
+    ("control не подписал", {"sign": "the request names 3, not the node it is sent for"}, "control ответил 400: the request names 3"),
+    ("iptables выхода не тот, что в образе", {"iptables": "iptables v1.8.11 (nf_tables)"}, "iptables в образе агента узла (iptables v1.8.10 (nf_tables)) не тот, что на сервере (iptables v1.8.11 (nf_tables))"),
+    ("образа для выпуска выхода нет", {"release": "26.04"}, "образа агента узла для Ubuntu 26.04 на входе нет: добавьте 26.04 в NODE_RELEASES"),
+    ("узел не отчитался", {"silent": True}, "не отчитался control через туннель"),
+):
+    ATTACHED.clear()
+    if os.path.exists(EXIT_IMAGE):
+        os.remove(EXIT_IMAGE)
+    CONTROL["sign_fails"] = flags.get("sign")
+    CONTROL["reports"] = not flags.get("silent")
+    plan(password=PW, **{key: value for key, value in flags.items() if key in ("iptables", "release")})
+    r, job = run(S.op_add, dict(ADD, index=6, address="45.10.20.16", name="exit6"))
+    failed_steps = [s["key"] for s in job["steps"] if s["state"] == "fail"]
+    ok(job["state"] == "failed" and failed_steps == ["node"] and words in job["error"] and ATTACHED == [{"index": 6, "name": "exit6", "weight": 2}] and (("image" in whats()) == (trouble in ("control не подписал", "узел не отчитался")))
+       and (("node.sh:install" in whats()) == (trouble == "узел не отчитался")), f"{trouble}: остановка на шаге агента, причина словами — {words[:60]}", [job["error"], whats()])
+CONTROL["sign_fails"] = None
+CONTROL["reports"] = True
+ATTACHED.clear()
+plan(password=PW)
+r, job = run(S.op_add, dict(ADD, index=6, address="45.10.20.16", name="exit6"))
+ok(job["state"] == "done" and ATTACHED == [{"index": 6, "name": "exit6", "weight": 2}], "тот же запрос после исправления проходит до конца", job)
+plan(password=PW)
+S.op_remove({"index": 6})
+S.call(SVC.job_finished())
+ATTACHED.clear()
+ATTACHED.append({"index": 2, "name": "exit3-de", "weight": 2})
 
 # 3. no password, the key is not there
 ATTACHED.clear()
@@ -260,7 +361,7 @@ os.unlink(os.path.join(T, "no-links"))
 STATE["up"] = False
 plan(password=PW)
 r, job = run(S.op_add, dict(ADD, index=5, address="45.10.20.12", name="exit5"))
-ok(job["state"] == "failed" and job["steps"][-1]["state"] == "fail" and job["steps"][-2]["state"] == "done" and "пока не считает его рабочим" in job["error"], "подключён, но сторож не видит его рабочим: об этом сказано", job)
+ok(job["state"] == "failed" and job["steps"][-2]["state"] == "fail" and job["steps"][-3]["state"] == "done" and job["steps"][-1]["state"] == "wait" and "пока не считает его рабочим" in job["error"], "подключён, но сторож не видит его рабочим: об этом сказано", job)
 STATE["up"] = True
 
 # 5. refusals
@@ -292,6 +393,7 @@ plan()
 r, job = run(S.op_update, {"index": 2, "reboot": False, "name": "exit3-de"})
 ok(job["state"] == "done" and whats()[0] == "login" and "update.sh" in whats() and "reboot" not in whats() and [s["state"] for s in job["steps"] if s["key"] == "reboot"] == ["skip"] and job.get("reboot_needed") is True
    and "link.sh" not in whats() and "key" not in whats(), "обновление без перезагрузки: пакеты, модуль, файрвол, мониторинг; туннель не пересоздаётся; сказано, что перезагрузка нужна", [job, whats()])
+ok(job["steps"][-1]["key"] == "node" and whats()[-1] == "node.sh:install" and "image" not in whats(), "обновление кончается агентом узла: он переустановлен, образ тот же — не отправлен", whats())
 plan()
 r, job = run(S.op_update, {"index": 2, "reboot": True})
 ok(job["state"] == "done" and "reboot" in whats() and whats().index("reboot") < whats().index("after-reboot") < whats().index("firewall.sh:arm") and job.get("reboot_needed") is False,
@@ -380,6 +482,80 @@ os.rename(token_file + ".away", token_file)
 server.should_exit = True
 
 ok(PW not in everything(), "за весь прогон пароль не появился ни в одном выводе и ни в одной записи")
+
+# 11. node.sh itself, on a pretend exit: /etc and /var moved into a directory, docker and iptables stand-ins, the real openssl
+import subprocess  # noqa: E402
+
+X = os.path.join(T, "exit")
+XBIN = os.path.join(T, "exit-bin")
+for d in (os.path.join(X, "etc"), os.path.join(X, "var", "lib"), XBIN):
+    os.makedirs(d, exist_ok=True)
+with open(os.path.join(X, "etc", "os-release"), "w") as f:
+    f.write('ID=ubuntu\nVERSION_ID="24.04"\n')
+for name, body in (
+    ("iptables", f'#!/bin/sh\ncat {X}/host-iptables\n'),
+    ("docker", f'''#!/bin/bash
+echo "docker $*" >> {X}/docker.log
+case "$1 $2" in
+  "image inspect") [ -e {X}/loaded ] || exit 1; case "$*" in *Id*) echo sha256:image ;; *) echo '["layer"] ["PATH=x"]' ;; esac ;;
+  "inspect -f") [ -e {X}/container ] || exit 1; case "$*" in *Labels*) cat {X}/container ;; *) echo true ;; esac ;;
+  "rm -f") rm -f {X}/container ;;
+  "run --rm") echo "iptables v1.8.10 (nf_tables)" ;;
+  "run -d") label=$(printf '%s\\n' "$@" | sed -n 's/^awgscale.node=//p'); echo "$label true" > {X}/container ;;
+esac
+exit 0
+'''),
+):
+    with open(os.path.join(XBIN, name), "w") as f:
+        f.write(body)
+    os.chmod(os.path.join(XBIN, name), 0o755)
+with open(os.path.join(X, "host-iptables"), "w") as f:
+    f.write(IPTABLES + "\n")
+open(os.path.join(X, "loaded"), "w").close()
+script = open(os.path.join(PKG_REMOTE, "node.sh")).read().replace("/etc/", X + "/etc/").replace("/var/lib/", X + "/var/lib/").replace("sleep 2", ":")
+X_ENV = {**os.environ, "PATH": XBIN + ":" + os.environ["PATH"]}
+
+
+def node_sh(action, **env):
+    done = subprocess.run(["bash", "-s", "--", action], input=script, env={**X_ENV, **{k: str(v) for k, v in env.items()}}, capture_output=True, text=True)
+    return [line[2:] for line in done.stdout.splitlines() if line.startswith("@@")], done.returncode
+
+
+marks, code = node_sh("facts", IMAGE="awgscale-node:ubuntu-24.04")
+ok(code == 0 and marks[:2] == ["RELEASE 24.04", "IPTABLES " + IPTABLES] and marks[2].startswith("PRINT ") and len(marks[2]) == len("PRINT ") + 16, "node.sh facts: выпуск, iptables, отпечаток образа", marks)
+marks, code = node_sh("request", INDEX=4)
+csr = base64.b64decode(marks[0][len("CSR "):]).decode() if code == 0 else ""
+subject = subprocess.run(["openssl", "req", "-noout", "-verify", "-subject", "-nameopt", "RFC2253"], input=csr, capture_output=True, text=True)
+key_file = os.path.join(X, "etc", "awgscale-node", "node.key")
+ok(code == 0 and subject.returncode == 0 and "subject=CN=4" in subject.stdout and stat.S_IMODE(os.stat(key_file).st_mode) == 0o600, "node.sh request: ключ узла (только для root) и запрос с CN=4", (marks, subject.stdout))
+key_before = open(key_file).read()
+node_sh("request", INDEX=4)
+ok(open(key_file).read() == key_before, "ключ узла делается один раз: повторный запрос — от того же ключа")
+CA_DIR = os.path.join(T, "ca")
+os.makedirs(CA_DIR)
+subprocess.run(["openssl", "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-noenc", "-keyout", os.path.join(CA_DIR, "ca.key"), "-out", os.path.join(CA_DIR, "ca.crt"),
+                "-days", "2", "-subj", "/CN=test-ca"], check=True, capture_output=True)
+certificate = subprocess.run(["openssl", "x509", "-req", "-CA", os.path.join(CA_DIR, "ca.crt"), "-CAkey", os.path.join(CA_DIR, "ca.key"), "-days", "2"], input=csr, capture_output=True, text=True, check=True).stdout
+INSTALL = {"IMAGE": "awgscale-node:ubuntu-24.04", "CERT_B64": base64.b64encode(certificate.encode()).decode(), "CA_B64": base64.b64encode(open(os.path.join(CA_DIR, "ca.crt"), "rb").read()).decode(),
+           "CONTROL_URL": "https://10.77.4.2:8794", "MODE": "observe"}
+marks, code = node_sh("install", **INSTALL)
+runs = [line for line in open(os.path.join(X, "docker.log")) if line.startswith("docker run -d")]
+fw = os.path.join(X, "etc", "exit-firewall.conf")
+ok(code == 0 and marks == ["OK агент узла запущен (observe)"] and len(runs) == 1 and os.path.isfile(fw) and open(os.path.join(X, "etc", "awgscale-node", "node.env")).read() == "NODE_CONTROL_URL=https://10.77.4.2:8794\nNODE_MODE=observe\n",
+   "node.sh install: сертификат проверен, настройки записаны, exit-firewall.conf создан файлом до монтирования, контейнер запущен", (marks, runs))
+ok(all(f" {flag} " in runs[0] for flag in ("--network host", "--read-only", "--cap-drop ALL", "--cap-add NET_ADMIN", f"-v {fw}:{fw}", "--restart unless-stopped")),
+   "контейнер: сеть хоста, корень только для чтения, только NET_ADMIN/NET_RAW, exit-firewall.conf смонтирован файлом", runs[0])
+marks, code = node_sh("install", **INSTALL)
+ok(code == 0 and "уже запущен" in marks[0] and len([line for line in open(os.path.join(X, "docker.log")) if line.startswith("docker run -d")]) == 1, "повторная установка с теми же образом и настройками контейнер не пересоздаёт", marks)
+marks, code = node_sh("install", **dict(INSTALL, MODE="apply"))
+ok(code == 0 and len([line for line in open(os.path.join(X, "docker.log")) if line.startswith("docker run -d")]) == 2, "другой режим — контейнер пересоздан", marks)
+marks, code = node_sh("install", **dict(INSTALL, CERT_B64=base64.b64encode(open(os.path.join(CA_DIR, "ca.crt"), "rb").read()).decode()))
+ok(code != 0 and "сертификат не от ключа этого узла" in marks[0] and open(os.path.join(X, "etc", "awgscale-node", "node.crt")).read() == certificate
+   and not os.path.exists(os.path.join(X, "etc", "awgscale-node", "node.crt.new")), "чужой сертификат не ставится: прежний, рабочий, остаётся на месте", marks)
+with open(os.path.join(X, "host-iptables"), "w") as f:
+    f.write("iptables v1.8.11 (nf_tables)\n")
+marks, code = node_sh("install", **INSTALL)
+ok(code != 0 and marks[0].startswith("ERR iptables в образе агента узла (iptables v1.8.10 (nf_tables)) не тот, что на сервере (iptables v1.8.11 (nf_tables))"), "iptables образа не тот, что у сервера — агент не запускается", marks)
 shutil.rmtree(T, ignore_errors=True)
 print(f"\n{n - failed} of {n} checks passed")
 sys.exit(1 if failed else 0)

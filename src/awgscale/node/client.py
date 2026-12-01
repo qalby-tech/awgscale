@@ -9,7 +9,7 @@ from typing import Callable
 import httpx
 from pydantic import ValidationError
 
-from awgscale.control.models import NodeReport, NodeState
+from awgscale.control.models import Accepted, NodeReport, NodeState
 
 from .errors import ControlAway
 from .settings import NodeSettings
@@ -78,9 +78,9 @@ class ControlClient:
         except ValidationError as e:
             raise ControlAway(f"control's state does not fit its model: {e.error_count()} errors") from None
 
-    async def report(self, report: NodeReport) -> None:
-        """Sent on a connection of its own, opened now: one that gets through proves the firewall lets a new one in.
-        Raises ControlAway."""
+    async def report(self, report: NodeReport) -> Accepted:
+        """Sent on a connection of its own, opened now. → control's answer: with a firewall on trial, whether control
+        reached the exit's SSH from outside (getting through proves only the way out). Raises ControlAway."""
         try:
             async with self.__client(httpx.Timeout(REPORT_SECONDS, connect=CONNECT_SECONDS)) as client:
                 answer = await client.post(REPORT_PATH, content=report.model_dump_json(), headers={"content-type": "application/json"}, extensions=self.__extensions)
@@ -88,3 +88,7 @@ class ControlClient:
             raise ControlAway(f"{type(e).__name__}: {str(e)[:ERROR_LENGTH]}") from None
         if answer.status_code != HTTPStatus.OK:
             raise ControlAway(f"control answered {answer.status_code}: {answer.text[:ERROR_LENGTH]}")
+        try:
+            return Accepted.model_validate_json(answer.content)
+        except ValidationError as e:
+            raise ControlAway(f"control's answer to the report does not fit its model: {e.error_count()} errors") from None

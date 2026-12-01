@@ -14,12 +14,14 @@
 # was: every start is `docker compose up -d --no-deps <service>`, and there is
 # no blanket `up -d` and no `--remove-orphans`. Named services are switched in
 # a fixed order, whatever the order of the arguments:
-#   db → users → agent → exits → watch (+ the boot gate) → tunnel → links
+#   db → users → agent → exits → control → watch (+ the boot gate) → tunnel → links
 #   → resolver → panel → bot → smartdns → prometheus loki alloy grafana → traefik
 #   users, agent   one unit: naming either switches both (they speak to each
 #                  other in one language; an old one beside a new one does not work)
 #   watch          the boot gate and the reboot safety net are installed with it,
 #                  after it answered with the rules applied
+#   control       its CA is made the first time (ca-init), never again; ufw opens
+#                  its port for the nodes on the exit links (awgk+) only
 #   tunnel, links  only on a server switched to them (stack/switch-tunnel.sh)
 #   panel          the built page (web/out) is shipped with it
 #   prometheus, loki, alloy, grafana   their config (stack/obs) is shipped with
@@ -31,6 +33,10 @@
 # The Python services are the package awgscale (src/awgscale). Their images are
 # built HERE (docker/build.sh, the same Ubuntu as the server) and shipped with
 # `docker save | docker load`: the server builds nothing and downloads nothing.
+# The node agent of the exits (cascade) is built here too, on each Ubuntu release
+# the exits run (NODE_RELEASES in site.env; by default the entry's), and put on
+# the entry in node-images/: the exits service sends an exit the image of its
+# release when it installs the agent there. The entry's stack never runs it.
 # With IMAGES_FROM=registry in site.env they and the built page are pulled HERE
 # from the registry instead (.github/workflows/images.yml publishes them for every
 # commit of main), the ones of the commit checked out — or of IMAGES_VERSION, when it is
@@ -57,7 +63,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 . "$HERE/site.sh"
 site_env DOMAIN PANEL_ALLOW
 # The optional parts this server runs (site.env FEATURES, space separated): cascade
-# (the exits service), bot, smartdns, obs (history and logs), backup. None: a single server with the core services.
+# (the exits and control services), bot, smartdns, obs (history and logs), backup. None: a single server with the core services.
 FEATURES=${FEATURES:-}
 DNS_STATIC=${DNS_STATIC:-}
 for feature in $FEATURES; do
@@ -65,7 +71,7 @@ for feature in $FEATURES; do
 done
 has() { [[ " $FEATURES " == *" $1 "* ]]; }
 # the compose profile of an optional service; nothing for one that is always there
-feature_of() { case "$1" in exits) echo cascade ;; bot) echo bot ;; smartdns) echo smartdns ;; prometheus|loki|alloy|grafana) echo obs ;; db-backup) echo backup ;; esac; }
+feature_of() { case "$1" in exits|control) echo cascade ;; bot) echo bot ;; smartdns) echo smartdns ;; prometheus|loki|alloy|grafana) echo obs ;; db-backup) echo backup ;; esac; }
 PROFILES=$(echo $FEATURES | tr ' ' ',')
 EXIT_NET="172.30.99.0/24"       # Docker network of the service containers (compose.yml)
 OLD_PORTS="8443"                # ports of earlier layouts whose firewall rules must go
@@ -114,7 +120,7 @@ if has bot; then
 fi
 
 # ── what to switch ───────────────────────────────────────────────────────────
-KNOWN="db users agent exits watch tunnel links resolver panel bot smartdns prometheus loki alloy grafana traefik db-backup"
+KNOWN="db users agent exits control watch tunnel links resolver panel bot smartdns prometheus loki alloy grafana traefik db-backup"
 SERVICES=""
 for name in "$@"; do
     case " $KNOWN " in *" $name "*) ;; *) echo "no such service: $name (there are: $KNOWN)" >&2; exit 1 ;; esac
@@ -171,13 +177,15 @@ has obs && "${SSH[@]}" entry "mkdir -p $R/obs $R/obs-data/prometheus $R/obs-data
     && { [ -s $R/db-secret/password ] || { umask 077; head -c 24 /dev/urandom | base64 | tr -d '+/=' > $R/db-secret/password; }; } \
     && chown -R 70:0 $R/db-secret && chmod 750 $R/db-secret && chmod 440 $R/db-secret/password && chown 70:70 $R/db-data $R/db-backup"
 # The tokens the agent presents to the users, exits, watch services and to the
-# resolver's keeper; the directory the exits service keeps its SSH key in
-# (made by the service itself, mounted in no other container).
-for name in users exits watch resolver; do
+# resolver's keeper, and the one the exits service and the deploy present to
+# control; the directory the exits service keeps its SSH key in (made by the
+# service itself, mounted in no other container), control's CA (made by
+# control's ca-init, mounted in no other container) and the node agent's images.
+for name in users exits watch resolver control; do
     "${SSH[@]}" entry "mkdir -p $R/$name-secret && chmod 700 $R/$name-secret \
         && { [ -s $R/$name-secret/token ] || { umask 077; head -c 32 /dev/urandom | base64 | tr -d '+/=' > $R/$name-secret/token; }; } && chmod 400 $R/$name-secret/token"
 done
-"${SSH[@]}" entry "mkdir -p $R/exits-key && chmod 700 $R/exits-key"
+"${SSH[@]}" entry "mkdir -p $R/exits-key $R/control-pki $R/node-images && chmod 700 $R/exits-key $R/control-pki $R/node-images"
 
 # ── the images: only those the server does not have yet, in one stream ───────
 prints_there=$("${SSH[@]}" entry "$PRINTS_THERE")
@@ -190,6 +198,32 @@ if [[ -n "${to_ship// /}" ]]; then
     [[ "$prints_there" == "$prints_here" ]] || { echo "the images on the server are not the ones built here — nothing was switched" >&2; exit 1; }
 else
     echo "images: the server has them all"
+fi
+
+# ── the node agent's images, for the exits: one per Ubuntu release they run ───
+# Not loaded into the entry's Docker: kept as files the exits service sends on.
+# The tarball first, the fingerprint last: a fingerprint names a whole tarball.
+if has cascade; then
+    NODE_RELEASES=${NODE_RELEASES:-$UBUNTU}
+    for release in $NODE_RELEASES; do
+        [[ $release =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "NODE_RELEASES in site.env: $release is not an Ubuntu release such as 24.04" >&2; exit 1; }
+        tag="awgscale-node:ubuntu-$release"
+        if [ "$IMAGES_FROM" = registry ]; then
+            [ "$release" = "$REGISTRY_UBUNTU" ] || { echo "NODE_RELEASES: the registry has the node image for Ubuntu $REGISTRY_UBUNTU only, not $release — build here (IMAGES_FROM=here)" >&2; exit 1; }
+            take awgscale-node
+            docker tag awgscale-node:local "$tag"
+        else
+            TAG="ubuntu-$release" UBUNTU="$release" "$HERE/docker/build.sh" node >/dev/null || { echo "the node image for Ubuntu $release does not build: docker/build.sh node" >&2; exit 1; }
+        fi
+        node_print=$(docker image inspect -f "$PRINT" "$tag" | sha256sum | cut -c1-16)
+        stem="$R/node-images/awgscale-node-$release"
+        if [ "$("${SSH[@]}" entry "cat $stem.print 2>/dev/null" || true)" != "$node_print" ]; then
+            echo "shipping the node image for Ubuntu $release (for the exits)"
+            docker save "$tag" | gzip -1 | "${SSH[@]}" entry "cat > $stem.tar.gz.new && mv -f $stem.tar.gz.new $stem.tar.gz"
+            docker run --rm --network none --entrypoint iptables "$tag" --version | "${SSH[@]}" entry "cat > $stem.iptables"
+            echo "$node_print" | "${SSH[@]}" entry "cat > $stem.print"
+        fi
+    done
 fi
 
 # ── the files: put beside what is in use (.next), taken into use below ───────
@@ -374,6 +408,27 @@ if named exits; then
     echo "exits: running awgscale-exits:local"
 fi
 
+# ── control ──────────────────────────────────────────────────────────────────
+# Restarting it disconnects nobody: the node agents ask again and keep what they
+# applied meanwhile. Its CA is made once, the first time, and never again: every
+# node's certificate hangs on it (a CA that is there is never replaced).
+if named control; then
+    mkdir -p control-pki && chmod 700 control-pki
+    if [ ! -s control-pki/ca.key ]; then
+        docker compose run --rm --no-deps -T control python -m awgscale.control ca-init </dev/null 2>&1 | cut -c1-200 || true
+        [ -s control-pki/ca.key ] || { echo "control's CA was not made (python -m awgscale.control ca-init) — control was NOT switched" >&2; exit 1; }
+        echo "control: its CA is made (control-pki, the first deploy of control)"
+    fi
+    switch control || exit 1
+    if ! wait_for 30 control_answers; then
+        echo "vpn-control did not come up — the node agents keep what they applied but get nothing new, and exits cannot be added or updated until this is fixed:" >&2
+        docker logs vpn-control --tail 10 2>&1 | cut -c1-200 >&2 || true
+        way_back control
+        exit 1
+    fi
+    echo "control: running awgscale-control:local"
+fi
+
 # ── watch service ────────────────────────────────────────────────────────────
 # Its iptables must be the very version the server uses (two versions of
 # iptables-nft on one ruleset may not read each other's rules): a different
@@ -531,6 +586,10 @@ ufw allow 80/tcp comment 'ACME HTTP-01 for Traefik' >/dev/null
 ufw allow in on awg0 to 172.16.17.1 port 8088 proto tcp comment 'Traefik: the app API, tunnel only' >/dev/null
 if [[ " ${profiles//,/ } " == *" bot "* || " ${profiles//,/ } " == *" smartdns "* ]]; then
     ufw allow from "$EXIT_NET" to 172.16.17.1 port 53 comment 'AdGuard DNS for service containers' >/dev/null
+fi
+# control's door for the node agents: reached over the exit links only, never from outside
+if [[ " ${profiles//,/ } " == *" cascade "* ]]; then
+    ufw allow in on 'awgk+' to any port 8794 proto tcp comment 'control: the node agents, over the exit links only' >/dev/null
 fi
 ports="443|$(echo $OLD_PORTS | tr ' ' '|')"
 while read -r num; do

@@ -16,6 +16,14 @@ class ControlSettings(BaseSettings):
 
     bind: IPv4Address = Field(default=IPv4Address("0.0.0.0"), description="Address the service listens on (the firewall opens its port on the links only)")
     port: int = Field(default=8794, ge=1, le=65535, description="Port the service listens on")
+    local_bind: IPv4Address = Field(default=IPv4Address("127.0.0.1"), description="Address of the entry's own door: the exits service signs nodes there, the deploy asks it")
+    local_port: int = Field(default=8795, ge=1, le=65535, description="Port of the entry's own door (plain HTTP with a token, loopback)")
+    token_file: Path = Field(default=Path("/run/secrets/control-token"), description="File with the bearer token the entry's own door asks for")
+    reach_seconds: float = Field(
+        default=3,
+        gt=0,
+        description="How long a connection to an exit's SSH port may take when a report says a firewall is on trial (well under the node's report timeout)",
+    )
     links_dir: Path = Field(default=Path("/etc/amnezia/amneziawg"), description="Where the entry's link files live (awgk<N>.conf)")
     cascade_dir: Path = Field(
         default=Path(DEFAULT_DIR),

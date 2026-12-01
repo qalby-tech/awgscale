@@ -7,7 +7,7 @@
 # A service's environment carries the names of its settings class
 # (src/awgscale/<name>/settings.py, listed in .env.example).
 # Optional parts are compose profiles, switched on by COMPOSE_PROFILES in .env
-# (the deploy writes it from FEATURES in site.env): cascade (the exits service),
+# (the deploy writes it from FEATURES in site.env): cascade (the exits and control services),
 # bot, smartdns, obs (prometheus, loki, alloy, grafana), backup. Without any of
 # them the stack is the core: db, users, agent, watch, resolver, panel, traefik.
 # Docker's own log rotation, the same for every container: three files of 5 MB.
@@ -561,6 +561,13 @@ services:
       EXITS_AWG: /usr/bin/awg
       EXITS_DSN: "host=127.0.0.1 port=5432 dbname=vpn user=vpn connect_timeout=3"
       EXITS_DB_PASSWORD_FILE: /run/secrets/db-password
+      # control's own door: it signs the certificate of a node agent this service installs on an exit
+      EXITS_CONTROL_URL: http://127.0.0.1:8795
+      EXITS_CONTROL_TOKEN_FILE: /run/secrets/control-token
+      CONTROL_PORT: "8794"
+      # the node agent's image for each Ubuntu release of the exits (put there by the deploy)
+      EXITS_NODE_IMAGES: /node-images
+      EXITS_NODE_MODE: observe
     # measured: about 58 MB at rest; a job runs ssh beside it
     mem_limit: 192m
     read_only: true
@@ -579,6 +586,59 @@ services:
       - /run/vpn-panel:/run/vpn-panel
       - ./exits-key:/secret
       - ./exits-secret/token:/run/secrets/exits-token:ro
+      - ./db-secret/password:/run/secrets/db-password:ro
+      - ./control-secret/token:/run/secrets/control-token:ro
+      - ./node-images:/node-images:ro
+
+  # ── control: the state of each exit, served to its node agent ─────────────
+  # Compiles every exit's state from what the stack keeps (the exits' records in
+  # the database, the cascade's EXITS, the entry's link files) and serves it on
+  # :8794 to the node agents over their own links, with mutual TLS; ufw opens
+  # that port on the links (awgk+) only. Its small CA lives in ./control-pki,
+  # mounted in no other container (made once by the deploy: ca-init). The
+  # entry's own door is loopback with a token: the exits service has the
+  # certificate of a node it installs signed there, the deploy asks it.
+  control:
+    profiles: [cascade]
+    image: awgscale-control:local
+    pull_policy: never
+    container_name: vpn-control
+    restart: unless-stopped
+    network_mode: host
+    command: ["python", "-m", "awgscale.control"]
+    environment:
+      CONTROL_BIND: "0.0.0.0"
+      CONTROL_PORT: "8794"
+      CONTROL_LOCAL_BIND: "127.0.0.1"
+      CONTROL_LOCAL_PORT: "8795"
+      CONTROL_TOKEN_FILE: /run/secrets/control-token
+      CONTROL_LINKS_DIR: /etc/amnezia/amneziawg
+      CASCADE_DIR: /root/awg/cascade
+      CONTROL_AWG: /usr/bin/awg
+      CONTROL_DSN: "host=127.0.0.1 port=5432 dbname=vpn user=vpn connect_timeout=3"
+      CONTROL_DB_PASSWORD_FILE: /run/secrets/db-password
+      CONTROL_CA_KEY: /pki/ca.key
+      CONTROL_CA_CERT: /pki/ca.crt
+      CONTROL_SERVER_KEY: /pki/control.key
+      CONTROL_SERVER_CERT: /pki/control.crt
+    mem_limit: 160m
+    read_only: true
+    # openssl signs from files in a temporary directory
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+    stop_grace_period: 15s
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # the host's own tool: the entry's public key of each link
+      - /usr/bin/awg:/usr/bin/awg:ro
+      - /etc/amnezia/amneziawg:/etc/amnezia/amneziawg:ro
+      - /root/awg/cascade:/root/awg/cascade:ro
+      - ./control-pki:/pki
+      - ./control-secret/token:/run/secrets/control-token:ro
       - ./db-secret/password:/run/secrets/db-password:ro
 
   # A dump of the settings once a day into ./db-backup on the server. The file

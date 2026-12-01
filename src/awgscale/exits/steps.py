@@ -4,9 +4,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
 from typing import Awaitable, Callable, Mapping
 
 from pydantic import SecretStr
@@ -15,6 +18,7 @@ from awgscale.agent.commands import Command
 from awgscale.core.links import EXIT_LINK_IFACE, LinkPlan
 
 from .agent import Agent
+from .control import ControlDoor
 from .entry import EntryLinks, ExitSide
 from .errors import Failed
 from .models import Job, JobKind, Node, StepKey, StepState
@@ -39,7 +43,34 @@ PACKAGES_TIMEOUT = 2400.0
 CLEAN_TIMEOUT = 120.0
 REBOOT_COMMAND_TIMEOUT = 30.0
 STATE_TIMEOUT = 40.0
+NODE_TIMEOUT = 120.0
+IMAGE_TIMEOUT = 1200.0                 # an image of about 130 MB over SSH
 EXIT_UP = "up"
+NODE_IMAGE_PREFIX = "awgscale-node"
+LOAD_COMMAND = "gunzip | docker load -q >/dev/null && echo @@OK"
+
+# The release an exit says it runs (/etc/os-release VERSION_ID):   24.04
+RELEASE_RE = re.compile(
+    r"""
+    ^(?P<release>[0-9]{2}\.[0-9]{2})$
+    """,
+    re.VERBOSE,
+)
+
+
+class NodeMark(StrEnum):
+    """What node.sh prints after "@@"."""
+
+    RELEASE = "RELEASE "
+    IPTABLES = "IPTABLES "
+    PRINT = "PRINT "
+    CSR = "CSR "
+
+
+class NodeAction(StrEnum):
+    FACTS = "facts"
+    REQUEST = "request"
+    INSTALL = "install"
 
 
 @dataclass(slots=True)
@@ -62,6 +93,46 @@ class Work:
 StepRun = Callable[[Work], Awaitable[StepState | None]]
 
 
+def mark_of(marks: list[str], mark: NodeMark) -> str | None:
+    """What follows the first line with this mark; None without one."""
+    return next((found[len(mark):].strip() for found in marks if found.startswith(mark)), None)
+
+
+@dataclass(frozen=True, slots=True)
+class NodeImage:
+    """The node agent's image for one Ubuntu release, as the deploy put it on the entry: the saved image, its
+    fingerprint (layers and environment) and the iptables in it."""
+
+    release: str
+    directory: Path
+
+    @property
+    def tag(self) -> str:
+        return f"{NODE_IMAGE_PREFIX}:ubuntu-{self.release}"
+
+    @property
+    def __stem(self) -> str:
+        return f"{NODE_IMAGE_PREFIX}-{self.release}"
+
+    @property
+    def archive(self) -> Path:
+        return self.directory / f"{self.__stem}.tar.gz"
+
+    def __read(self, suffix: str) -> str | None:
+        try:
+            return (self.directory / f"{self.__stem}.{suffix}").read_text().strip() or None
+        except OSError:
+            return None
+
+    @property
+    def print(self) -> str | None:
+        return self.__read("print")
+
+    @property
+    def iptables(self) -> str | None:
+        return self.__read("iptables")
+
+
 @dataclass(frozen=True, slots=True)
 class StepPlan:
     key: StepKey
@@ -78,6 +149,8 @@ PLANS: Mapping[JobKind, tuple[StepPlan, ...]] = {
         StepPlan(StepKey.STATS, "Мониторинг"),
         StepPlan(StepKey.ATTACH, "Подключение к каскаду"),
         StepPlan(StepKey.UP, "Проверка выхода"),
+        # last: the entry answers a node over the link only once the exit is in the cascade (watch's rule from the link's address)
+        StepPlan(StepKey.NODE, "Агент узла"),
     ),
     JobKind.UPDATE: (
         StepPlan(StepKey.LOGIN, "Вход на сервер"),
@@ -87,6 +160,7 @@ PLANS: Mapping[JobKind, tuple[StepPlan, ...]] = {
         StepPlan(StepKey.FIREWALL, "Файрвол"),
         StepPlan(StepKey.STATS, "Мониторинг"),
         StepPlan(StepKey.TUNNEL, "Проверка туннеля"),
+        StepPlan(StepKey.NODE, "Агент узла"),
     ),
     JobKind.CLEAN: (
         StepPlan(StepKey.LOGIN, "Вход на сервер"),
@@ -101,12 +175,13 @@ def stats_firewall_rule(entry_address: str, exit_address: str, port: int) -> str
 
 
 class JobSteps:
-    def __init__(self, settings: ExitsSettings, ssh: Ssh, entry: EntryLinks, registry: Registry, agent: Agent) -> None:
+    def __init__(self, settings: ExitsSettings, ssh: Ssh, entry: EntryLinks, registry: Registry, agent: Agent, control: ControlDoor) -> None:
         self.__settings = settings
         self.__ssh = ssh
         self.__entry = entry
         self.__registry = registry
         self.__agent = agent
+        self.__control = control
         self.__runs: Mapping[StepKey, StepRun] = {
             StepKey.LOGIN: self.login,
             StepKey.PREPARE: self.prepare,
@@ -119,6 +194,7 @@ class JobSteps:
             StepKey.PACKAGES: self.packages,
             StepKey.REBOOT: self.reboot,
             StepKey.CLEAN: self.clean,
+            StepKey.NODE: self.node,
         }
 
     async def run(self, key: StepKey, work: Work) -> StepState | None:
@@ -199,6 +275,62 @@ class JobSteps:
         for name in ("server.py", "Dockerfile"):
             await self.__ssh.send_file(work.target, self.__settings.remote / "stats" / name, f"/opt/vpn-exit-stats/{name}")
         await self.__ssh.script(work.target, "stats.sh", env={"ADDR": work.plan.exit_address, "PORT": self.__settings.stats_port}, timeout=STATS_TIMEOUT)
+
+    async def node(self, work: Work) -> None:
+        """The node agent: its image for the exit's release (sent only when the exit lacks it), a certificate control
+        signs for the exit's own key, the container — then the first report it makes to control over the link."""
+        settings = self.__settings
+        started = datetime.now(UTC)
+        facts = await self.__ssh.script(work.target, "node.sh", args=NodeAction.FACTS, timeout=NODE_TIMEOUT)
+        found = RELEASE_RE.match(mark_of(facts, NodeMark.RELEASE) or "")
+        if found is None:
+            raise Failed(f"сервер не назвал свой выпуск Ubuntu ({mark_of(facts, NodeMark.RELEASE)!r})")
+        image = NodeImage(found["release"], settings.node_images)
+        if image.print is None or not image.archive.is_file():
+            raise Failed(f"образа агента узла для Ubuntu {image.release} на входе нет: добавьте {image.release} в NODE_RELEASES (site.env) и выложите стек (stack/deploy.sh)")
+        host_iptables = mark_of(facts, NodeMark.IPTABLES)
+        if image.iptables != host_iptables:
+            raise Failed(f"iptables в образе агента узла ({image.iptables}) не тот, что на сервере ({host_iptables}): соберите образ заново (stack/deploy.sh) "
+                         "или обновите пакеты сервера")
+        await self.__ship(work, image)
+        marks = await self.__ssh.script(work.target, "node.sh", env={"INDEX": work.job.index}, args=NodeAction.REQUEST, timeout=NODE_TIMEOUT)
+        request = mark_of(marks, NodeMark.CSR)
+        if not request:
+            raise Failed("сервер не прислал запрос сертификата узла")
+        try:
+            request_text = base64.b64decode(request, validate=True).decode()
+        except ValueError:
+            raise Failed("запрос сертификата узла с сервера не читается") from None
+        signed = await self.__control.sign(work.job.index, request_text)
+        await self.__ssh.script(
+            work.target, "node.sh", args=NodeAction.INSTALL, timeout=NODE_TIMEOUT,
+            env={
+                "IMAGE": image.tag,
+                "CERT_B64": base64.b64encode(signed.certificate.encode()).decode(),
+                "CA_B64": base64.b64encode(signed.ca.encode()).decode(),
+                "CONTROL_URL": f"https://{work.plan.entry_address}:{settings.control_port}",
+                "MODE": settings.node_mode.value,
+            },
+        )
+
+        async def node_reported() -> bool:
+            reported = await self.__control.reported(work.job.index)
+            return reported is not None and reported >= started
+
+        if not await self.__wait_for(node_reported, settings.node_report_seconds):
+            raise Failed("агент узла запущен, но не отчитался control через туннель — открыт ли порт control на связях (ufw, stack/deploy.sh)?")
+
+    async def __ship(self, work: Work, image: NodeImage) -> None:
+        """The image onto the exit, unless it has that very one already."""
+        facts = await self.__ssh.script(work.target, "node.sh", env={"IMAGE": image.tag}, args=NodeAction.FACTS, timeout=NODE_TIMEOUT)
+        if mark_of(facts, NodeMark.PRINT) == image.print:
+            return
+        loaded = await self.__ssh.stream(work.target, image.archive, LOAD_COMMAND, IMAGE_TIMEOUT)
+        if not loaded.ok:
+            raise Failed(f"образ агента узла не загрузился на сервер: {(loaded.err.splitlines() or [str(loaded.code)])[-1][:200]}")
+        facts = await self.__ssh.script(work.target, "node.sh", env={"IMAGE": image.tag}, args=NodeAction.FACTS, timeout=NODE_TIMEOUT)
+        if mark_of(facts, NodeMark.PRINT) != image.print:
+            raise Failed("на сервере после загрузки не тот образ агента узла")
 
     async def packages(self, work: Work) -> None:
         marks = await self.__ssh.script(work.target, "update.sh", timeout=PACKAGES_TIMEOUT)

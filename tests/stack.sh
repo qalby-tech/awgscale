@@ -60,6 +60,8 @@ for image in agent watch tunnel; do docker run --rm --network none --entrypoint 
 docker run --rm --network none --entrypoint /opt/adguardhome/AdGuardHome awgscale-resolver:local --version | grep -q 'version v0\.107\.80'; ok $? "в образе resolver — AdGuard Home закреплённой версии v0.107.80"
 docker run --rm --network none awgscale-exits:local sh -c 'd=/app/src/awgscale/exits; [ -x $d/askpass.sh ] && [ -s $d/remote/prepare.sh ] && [ -s $d/remote/exit-firewall.sh ] && [ -s $d/remote/stats/server.py ] && [ -s $d/remote/stats/Dockerfile ] && command -v ssh ssh-keygen ip ping >/dev/null'
 ok $? "в образе exits — askpass.sh, скрипты для выхода, сервис статистики, ssh, ip, ping"
+docker run --rm --network none awgscale-exits:local sh -c '[ -s /app/src/awgscale/exits/remote/node.sh ]' && docker run --rm --network none awgscale-control:local sh -c 'command -v openssl >/dev/null'
+ok $? "в образе exits — node.sh (агент узла на выходе), в образе control — openssl"
 docker run --rm --network none awgscale-panel:local sh -c '[ -s /app/invite.html ] && ls /app/fonts/*.woff2 >/dev/null'; ok $? "в образе panel — страница приглашения и шрифты"
 docker run --rm --network none awgscale-agent:local sh -c 'command -v iptables ipset ip dig curl >/dev/null' && docker run --rm --network none awgscale-watch:local sh -c 'command -v iptables iptables-restore ipset ip conntrack ping >/dev/null' \
     && docker run --rm --network none awgscale-users:local sh -c 'command -v ip >/dev/null'; ok $? "инструменты на месте: agent (iptables, ipset, ip, dig, curl), watch (iptables, ipset, ip, conntrack, ping), users (ip)"
@@ -91,7 +93,8 @@ core=$(DOMAIN=vpn.example.test docker compose -p "$PROJECT-core" --project-direc
 python3 - "$O/config.json" <<'PY'
 import json, sys
 services = json.load(open(sys.argv[1]))["services"]
-ours = {"panel": "panel", "bot": "bot", "smartdns": "dnsgate", "users": "users", "agent": "agent", "resolver": "resolver", "watch": "watch", "tunnel": "tunnel", "links": "tunnel", "exits": "exits"}
+ours = {"panel": "panel", "bot": "bot", "smartdns": "dnsgate", "users": "users", "agent": "agent", "resolver": "resolver", "watch": "watch", "tunnel": "tunnel", "links": "tunnel", "exits": "exits",
+        "control": "control"}
 bad = []
 for name, package in ours.items():
     service = services[name]
@@ -109,8 +112,9 @@ ok $? "каждый сервис на Python: образ awgscale-<имя>:local
 
 # ── the pretend server ───────────────────────────────────────────────────────
 mkdir -p "$H/usr/bin" "$H/etc/amnezia/amneziawg" "$H/root/awg/cascade" "$H/run/cascade" "$H/run/vpn-panel" "$H/run/systemd/journal" "$H/opt/AdGuardHome" "$H/etc/apt/keyrings" \
-    "$W/panel/web" "$W/panel-data" "$W/bot" "$W/bot-data" "$W/lists" "$W/smartdns-data" "$W/db-secret" "$W/users-secret" "$W/exits-secret" "$W/watch-secret" "$W/resolver-secret" "$W/exits-key" "$W/boot"
-for secret in db-secret/password users-secret/token exits-secret/token watch-secret/token resolver-secret/token bot/token; do echo "throwaway-$RANDOM$RANDOM" > "$W/$secret"; done
+    "$W/panel/web" "$W/panel-data" "$W/bot" "$W/bot-data" "$W/lists" "$W/smartdns-data" "$W/db-secret" "$W/users-secret" "$W/exits-secret" "$W/watch-secret" "$W/resolver-secret" "$W/exits-key" "$W/boot" \
+    "$W/control-secret" "$W/control-pki" "$W/node-images"
+for secret in db-secret/password users-secret/token exits-secret/token watch-secret/token resolver-secret/token control-secret/token bot/token; do echo "throwaway-$RANDOM$RANDOM" > "$W/$secret"; done
 echo '<!doctype html><title>stand-in page</title>' > "$W/panel/web/index.html"
 printf 'chatgpt.com\n149.154.160.0/20\n' > "$W/lists/domains-exit.txt"
 echo '{"tokens": {}}' > "$W/lists/dns-tokens.json"
@@ -215,7 +219,7 @@ docker run -d --name "$DB" --network none -e POSTGRES_USER=vpn -e POSTGRES_DB=vp
 for _ in $(seq 1 60); do docker exec "$DB" psql -U vpn -d vpn -h 127.0.0.1 -c 'select 1' >/dev/null 2>&1 && break; sleep 0.5; done
 
 # ── 3. every settings class takes the environment compose.yml gives it ───────
-for pair in panel:panel bot:bot smartdns:dnsgate users:users agent:agent resolver:resolver watch:watch tunnel:tunnel links:tunnel exits:exits; do
+for pair in panel:panel bot:bot smartdns:dnsgate users:users agent:agent resolver:resolver watch:watch tunnel:tunnel links:tunnel exits:exits control:control; do
     settings_of "${pair%%:*}" "${pair##*:}" > "$O/settings.out" 2>&1; ok $? "$(printf '%-8s' "${pair%%:*}") настройки awgscale.${pair##*:} читаются из окружения compose.yml$(tail -1 "$O/settings.out" | cut -c1-160)"
 done
 
@@ -266,6 +270,9 @@ once agent python -m awgscale.agent store-init > "$O/store-init.again" 2>&1; ok 
 once users python -m awgscale.users import /etc/amnezia/amneziawg/installer > "$O/users-import.out" 2>&1; ok $? "users    import: пользователи (здесь — ни одного) перенесены в базу, сервис может отвечать $(tail -1 "$O/users-import.out" | cut -c1-160)"
 start users; ask 'wait_for 40 users_answer'; ok $? "users    отвечает: база и ядро на месте (вопрос выкладки) $(alive users || why users)"
 start exits; ask 'wait_for 40 exits_answer'; ok $? "exits    отвечает на /v1/nodes (вопрос выкладки) $(alive exits || why exits)"
+once control python -m awgscale.control ca-init > "$O/ca-init.out" 2>&1 && [ -s "$W/control-pki/ca.key" ] && ! once control python -m awgscale.control ca-init >/dev/null 2>&1
+ok $? "control  ca-init (как при первой выкладке) делает CA в control-pki; второй раз — отказ, CA не трогается $(tail -1 "$O/ca-init.out" | cut -c1-120)"
+start control; ask 'wait_for 40 control_answers'; ok $? "control  отвечает: своя дверь со сборкой состояний, порт для узлов принимает соединения (вопрос выкладки) $(alive control || why control)"
 start agent; ask 'wait_for 40 agent_asks'; ok $? "agent    отвечает на state по сокету (вопрос выкладки) $(alive agent || why agent)"
 once agent python -m awgscale.agent cascade-get > "$O/cascade-get.out" 2>&1 && grep -q . "$O/cascade-get.out"; ok $? "agent    cascade-get печатает настройки каскада (подсказка оператору)"
 
@@ -284,15 +291,15 @@ for _ in $(seq 1 30); do docker logs "$ID-bot" 2>&1 | grep -q 'started as @stand
 docker logs "$ID-bot" 2>&1 | grep -q 'started as @stand_in_bot' && alive bot; ok $? "bot      запущен, поздоровался с Telegram (заглушка) и работает $(alive bot || why bot)"
 
 # ── 6. all of them together, for a while ─────────────────────────────────────
-ask 'for _ in 1 2 3 4 5; do agent_asks && watch_answers && users_answer && exits_answer || exit 1; done'; ok $? "все вместе: агент, сторож, пользователи и выходы отвечают раз за разом"
+ask 'for _ in 1 2 3 4 5; do agent_asks && watch_answers && users_answer && exits_answer && control_answers || exit 1; done'; ok $? "все вместе: агент, сторож, пользователи, выходы и control отвечают раз за разом"
 sleep 20
-still=0; for service in watch tunnel links resolver users exits agent panel smartdns bot; do alive "$service" || { still=1; echo "  $service is not running: $(why "$service")"; }; done
-ok $still "через 20 секунд все десять контейнеров работают, Docker ни один не перезапускал"
+still=0; for service in watch tunnel links resolver users exits control agent panel smartdns bot; do alive "$service" || { still=1; echo "  $service is not running: $(why "$service")"; }; done
+ok $still "через 20 секунд все одиннадцать контейнеров работают, Docker ни один не перезапускал"
 
 echo
 echo "memory (after the questions above; the peak is what the limit must hold):"
 printf '  %-9s %10s %10s %10s\n' service now peak limit
-for service in panel bot smartdns users agent resolver watch tunnel links exits; do
+for service in panel bot smartdns users agent resolver watch tunnel links exits control; do
     now=$(docker exec "$ID-$service" cat /sys/fs/cgroup/memory.current 2>/dev/null || echo 0)
     peak=$(docker exec "$ID-$service" cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)
     limit=$(docker inspect -f '{{.HostConfig.Memory}}' "$ID-$service" 2>/dev/null || echo 0)
@@ -301,8 +308,8 @@ for service in panel bot smartdns users agent resolver watch tunnel links exits;
 done
 
 # ── 7. stopping: clean, and within the time compose.yml gives ────────────────
-for service in bot smartdns panel agent exits users resolver links tunnel watch; do docker stop -t 20 "$ID-$service" >/dev/null 2>&1; done
-codes=$(for service in bot smartdns panel agent exits users resolver links tunnel watch; do printf '%s=%s ' "$service" "$(docker inspect -f '{{.State.ExitCode}}' "$ID-$service")"; done)
+for service in bot smartdns panel agent control exits users resolver links tunnel watch; do docker stop -t 20 "$ID-$service" >/dev/null 2>&1; done
+codes=$(for service in bot smartdns panel agent control exits users resolver links tunnel watch; do printf '%s=%s ' "$service" "$(docker inspect -f '{{.State.ExitCode}}' "$ID-$service")"; done)
 ! grep -qE '=(137|[1-9][0-9]*) ' <<<"$codes "; ok $? "остановка: каждый сервис завершается сам и с кодом 0 ($codes)"
 kernel 'ip link show awg0 >/dev/null && ip link show awgk1 >/dev/null && iptables -t mangle -S CASCADE | grep -q -- "-A CASCADE"'; ok $? "после остановки сервисов туннели и правила в ядре остались"
 

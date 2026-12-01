@@ -12,7 +12,7 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from awgscale.control.models import FirewallState, LinkPeer, LinkState, NodeMode, NodeRole, NodeState, StatsState
+from awgscale.control.models import Accepted, FirewallState, LinkPeer, LinkState, NodeMode, NodeRole, NodeState, StatsState
 from awgscale.core.ashell import run
 from awgscale.node.agent import NodeAgent
 from awgscale.node.errors import ControlAway
@@ -66,13 +66,14 @@ def state(ssh_port):
 
 
 class Control:
-    """Control as the node sees it: reports get through while `reachable`."""
+    """Control as the node sees it: reports get through while `reachable`, and it reaches the exit's SSH from outside."""
 
     reachable = True
 
     async def report(self, report):
         if not Control.reachable:
             raise ControlAway("control is not reached")
+        return Accepted(verified=True if report.trial else None)
 
     async def state(self, since):
         raise ControlAway("not asked here")

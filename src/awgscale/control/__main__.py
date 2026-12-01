@@ -17,7 +17,7 @@ from awgscale.service.errors import Refused
 from awgscale.service.logs import setup_logging
 from awgscale.service.scheduler import get_scheduler
 
-from .app import app
+from .app import app, local_app
 from .ca import Authority
 from .factory import get_service
 from .identity import ClientCertificateProtocol
@@ -53,9 +53,23 @@ def server_config(settings: ControlSettings) -> uvicorn.Config:
     )
 
 
+def local_config(settings: ControlSettings) -> uvicorn.Config:
+    """The entry's own door: plain HTTP on loopback, every request behind the token (the exits service signs the
+    nodes' requests here, the deploy asks whether the service works)."""
+    return uvicorn.Config(
+        local_app,
+        host=str(settings.local_bind),
+        port=settings.local_port,
+        timeout_graceful_shutdown=GRACEFUL_STOP_SECONDS,
+        access_log=False,
+        log_config=None,
+    )
+
+
 async def serve(settings: ControlSettings) -> None:
-    """What this process does side by side: answers the nodes, and compiles their states on a schedule
-    (the first compile at once)."""
+    """What this process does side by side: answers the nodes and the entry's own services, and compiles the
+    states on a schedule (the first compile at once). A stop is taken by both servers in turn (uvicorn hands a
+    signal it took on to the handler it found), then by `stopped`."""
     service = get_service()
     try:
         await service.prepare()
@@ -67,7 +81,7 @@ async def serve(settings: ControlSettings) -> None:
     scheduler.add_job(service.compile, "interval", seconds=settings.compile_seconds, id=COMPILE_JOB, max_instances=1, coalesce=True)
     scheduler.start()
     try:
-        await uvicorn.Server(server_config(settings)).serve()
+        await asyncio.gather(uvicorn.Server(server_config(settings)).serve(), uvicorn.Server(local_config(settings)).serve())
     finally:
         scheduler.shutdown(wait=False)
 
@@ -121,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         if not path.is_file():                                # no certificates = no start: the API must never be open
             print(f"{path} is not there: python -m awgscale.control ca-init", file=sys.stderr)
             return 1
-    log.info("listening on %s:%s", settings.bind, settings.port)
+    log.info("listening on %s:%s (the links), %s:%s (the entry's own services)", settings.bind, settings.port, settings.local_bind, settings.local_port)
     signal.signal(signal.SIGTERM, stopped)
     asyncio.run(serve(settings))
     return 0

@@ -8,7 +8,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from awgscale.control.identity import SERVER_NAME
-from awgscale.control.models import NodeMode
+from awgscale.core.nodes import NodeMode
 
 
 class NodeSettings(BaseSettings):
@@ -30,7 +30,7 @@ class NodeSettings(BaseSettings):
         description="The firewall's settings. The firewall script reads /etc/exit-firewall.conf itself: on a server this is that path",
     )
     firewall_script: Path = Field(default=Path("/usr/local/sbin/exit-firewall.sh"), description="The exit's firewall script: `apply` and `remove`")
-    rollback_seconds: float = Field(default=120, gt=0, description="A firewall change is kept only if a report reaches control within this time; else the previous one is put back")
+    rollback_seconds: float = Field(default=120, gt=0, description="A firewall change is kept only if a report reaches control within this time and control reaches SSH from outside; else the previous one is put back")
     poll_timeout_seconds: float = Field(default=90, gt=0, description="How long one long poll may take before it counts as lost (longer than control's own wait)")
     report_seconds: float = Field(default=60, gt=0, description="Seconds between two reports, so control sees the node is alive")
     backoff_seconds: float = Field(default=1, gt=0, description="The first pause after control could not be asked; it doubles on each failure in a row")
