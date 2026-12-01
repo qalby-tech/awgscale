@@ -65,7 +65,8 @@ def t_validation():
     print("\n— команды: проверка запроса")
     rng = random.Random(7)
     # the questions about the users at scale (clients, day, traffic), the home country, the app and the exits' countries came after the recording: they are checked by name below, not drawn
-    newer = {commands.Command.CLIENTS, commands.Command.DAY, commands.Command.TRAFFIC, commands.Command.COUNTRY_SET, commands.Command.APP_ME, commands.Command.APP_EXITS, commands.Command.APP_EXIT, commands.Command.APP_FILTER, commands.Command.APP_ROUTE, commands.Command.RULE_ROUTE, commands.Command.RULES_GET, commands.Command.EXIT_COUNTRY}
+    newer = {commands.Command.CLIENTS, commands.Command.DAY, commands.Command.TRAFFIC, commands.Command.COUNTRY_SET, commands.Command.APP_ME, commands.Command.APP_EXITS, commands.Command.APP_EXIT, commands.Command.APP_FILTER, commands.Command.APP_ROUTE, commands.Command.RULE_ROUTE, commands.Command.RULES_GET, commands.Command.EXIT_COUNTRY,
+             commands.Command.EXIT_MODE, commands.Command.EXITS_AGENTS}
     names = [command.value for command in commands.Command if command not in newer] + ["bogus", "", "cascade-set", "store-init", "Invite-list"]
     pool = ["on", "off", "auto", "1", "12", "100", "0", "force", "reboot", "list", "geo", "none", "7d", "0d", "12h", "ann", "-ann", "a b", "x" * 33, "abc123", "ABC123",
             "a.example.com", "/path?x=1", "/pa th", "aGVsbG8=", "aGVs bG8=", "A" * 22, "A" * 21, "", "ann\n", "exit1-nl", "x" * 900, "QQ==", "example", "exa_mple.com", "имя"]
@@ -100,11 +101,16 @@ def t_validation():
        and all(commands.parse(["exit-country", "3", wrong]) is None for wrong in ("NL", "nld", "n", "", "Auto", "nl\n", "auto\n"))
        and all(commands.parse(["exit-country", wrong, "nl"]) is None for wrong in ("0", "100", "x", "")) and commands.parse(["exit-country", "3"]) is None and commands.parse(["exit-country", "3", "nl", "x"]) is None,
        "exit-country: номер выхода и код страны из двух строчных латинских букв (или auto)")
+    ok(all(commands.parse(["exit-mode", "3", mode]) is not None for mode in ("observe", "apply"))
+       and all(commands.parse(["exit-mode", "3", wrong]) is None for wrong in ("Apply", "fast", "", "apply\n")) and commands.parse(["exit-mode", "0", "apply"]) is None
+       and commands.parse(["exit-mode", "3"]) is None and commands.parse(["exits-agents"]) is not None and commands.parse(["exits-agents", "x"]) is None,
+       "exit-mode: номер выхода и режим агента (observe или apply); exits-agents: без аргументов")
     passed = [commands.parse(case) is not None for case in cases]
     valid = [case for case, through in zip(cases, passed) if through]
     seen, expected = as_golden("validation", digest(passed))
     ok(seen == expected and len(valid) > 2000, f"{len(cases)} запросов (из них пропущено {len(valid)}): разбор пропускает ровно записанные", [seen, expected])
-    valid += [["clients", "A" * 8000], ["day", "1763300000"], ["traffic"], ["country-set", "kz"], ["app-me", "172.16.17.14"], ["app-exits"], ["app-exit", "172.16.17.14", "auto"], ["app-filter", "172.16.17.14", "pro"], ["app-route", "172.16.17.14", "all"], ["rule-route", "eyJjaGFuZ2VzIjogW119"], ["rules-get"], ["exit-country", "3", "nl"], ["exit-country", "3", "auto"]]
+    valid += [["clients", "A" * 8000], ["day", "1763300000"], ["traffic"], ["country-set", "kz"], ["app-me", "172.16.17.14"], ["app-exits"], ["app-exit", "172.16.17.14", "auto"], ["app-filter", "172.16.17.14", "pro"], ["app-route", "172.16.17.14", "all"], ["rule-route", "eyJjaGFuZ2VzIjogW119"], ["rules-get"], ["exit-country", "3", "nl"], ["exit-country", "3", "auto"],
+              ["exit-mode", "3", "apply"], ["exits-agents"]]
     ok(all(commands.parse(case).to_args() == case for case in valid), "пропущенный запрос передаётся команде теми же аргументами, что пришли")
     ok({command.value for command in commands.REQUESTS} == {case[0] for case in valid}, "у каждой команды сокета есть своя модель, и каждая встретилась в выборке",
        sorted({command.value for command in commands.REQUESTS} - {case[0] for case in valid}))
@@ -183,6 +189,11 @@ def t_texts():
        and describe(["exit-country", "1", "nl"], None, {"ok": True, "already": True, "name": "exit1-nl", "country": "nl"}) == (None, False)
        and describe(["exit-country", "1", "zz"], None, {"ok": False, "error": "нет такой страны"}) == (None, False),
        "exit-country: страна выхода в журнале; auto без находки — прежняя оставлена, так и записано; та же — ничего, отказ — ничего")
+    ok(describe(["exit-mode", "1", "apply"], None, {"ok": True, "name": "exit1-nl", "mode": "apply", "already": False}) == ("Начата смена режима агента выхода exit1-nl: применение", False)
+       and describe(["exit-mode", "1", "observe"], None, {"ok": True, "name": "exit1-nl", "mode": "observe", "already": False}) == ("Начата смена режима агента выхода exit1-nl: наблюдение", False)
+       and describe(["exit-mode", "1", "apply"], None, {"ok": True, "name": "exit1-nl", "mode": "apply", "already": True}) == (None, False)
+       and describe(["exit-mode", "1", "apply"], None, {"ok": False, "error": "этот выход настроен вручную"}) == (None, False),
+       "exit-mode: смена режима агента в журнале; тот же режим — ничего, отказ — ничего")
     countries_only = {"ok": True, "countries_only": True, "cascade": {"exits": [{"name": "a", "weight": 3, "country": "nl"}, {"name": "b", "weight": 1}]}}
     ok(describe(["cascade-set", "x"], None, countries_only) == ("Страны выходов: a NL, b —", False)
        and describe(["cascade-set", "x"], None, dict(countries_only, countries_only=None)) == ("Доли выходов: a 75%, b 25%", False),

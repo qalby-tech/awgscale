@@ -263,7 +263,8 @@ def t_units():
 def t_reads():
     print("\n— чтение: запросы уходят агенту как были")
     for path, command in (("/api/sites", "sites-get"), ("/api/block", "block-get"), ("/api/spaces", "spaces-get"), ("/api/ugroups", "ugroups-get"),
-                          ("/api/invites", "invite-list"), ("/api/journal", "journal"), ("/api/dns", "dns-list"), ("/api/exits", "exits-get")):
+                          ("/api/invites", "invite-list"), ("/api/journal", "journal"), ("/api/dns", "dns-list"), ("/api/exits", "exits-get"),
+                          ("/api/exits/agents", "exits-agents")):
         ASKED.clear()
         status, answer = new("GET", path)
         ok(status == 200 and answer["did"] == command and ASKED == [{"args": [command], "by": "panel"}], f"GET {path} → {command}, от имени panel", (status, answer, ASKED))
@@ -410,6 +411,9 @@ def t_changes():
     ok(sent("POST", "/api/exits/remove", {"index": 3})[2]["args"] == ["exit-remove", "3"] and sent("POST", "/api/exits/remove", {"index": 3, "force": True})[2]["args"] == ["exit-remove", "3", "force"]
        and sent("POST", "/api/exits/remove", {"index": 3, "force": 1})[2]["args"] == ["exit-remove", "3"] and new("POST", "/api/exits/remove", {"index": "3"}) == (400, {"ok": False, "error": "некорректные данные"}), "удаление выхода; force — только true")
     ok(sent("POST", "/api/exits/update", {"index": 1})[2]["args"] == ["exit-update", "1"] and sent("POST", "/api/exits/update", {"index": 1, "reboot": True})[2]["args"] == ["exit-update", "1", "reboot"], "обновление выхода, с перезагрузкой и без")
+    ok(sent("POST", "/api/exits/mode", {"index": 1, "mode": "apply"})[2]["args"] == ["exit-mode", "1", "apply"] and sent("POST", "/api/exits/mode", {"index": 3, "mode": "observe"})[2]["args"] == ["exit-mode", "3", "observe"]
+       and all(new("POST", "/api/exits/mode", bad) == (400, {"ok": False, "error": "режим агента: observe или apply"}) for bad in ({"index": 1, "mode": "APPLY"}, {"index": 1}, {"index": 0, "mode": "apply"}, {"mode": "apply"})),
+       "режим агента выхода: агенту — номер и режим; не та форма — 400 с подсказкой")
     REPLIES["exit-remove"] = {"ok": False, "error": "на нём 5 пользователей", "confirm": True}
     ok(new("POST", "/api/exits/remove", {"index": 3}) == (409, {"ok": False, "error": "на нём 5 пользователей", "confirm": True}), "агент просит подтвердить — 409")
     REPLIES["exit-remove"] = {"ok": False, "error": "нет такого"}

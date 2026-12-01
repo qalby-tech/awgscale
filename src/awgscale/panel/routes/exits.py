@@ -13,7 +13,7 @@ from awgscale.watch.health import ExitState
 from ..agent import AgentAnswer
 from ..arguments import packed
 from ..deps import LOGGED_IN, MAY_CHANGE, Agent, Body, PanelJSON, State, relay
-from ..models import AddExitRequest, ExitCountryRequest, RemoveExitRequest, RenameExitRequest, UpdateExitRequest, WeightsRequest
+from ..models import AddExitRequest, ExitCountryRequest, ExitModeRequest, RemoveExitRequest, RenameExitRequest, UpdateExitRequest, WeightsRequest
 from ..state import StateBoard
 
 router = APIRouter(prefix="/api/exits")
@@ -46,6 +46,21 @@ def relay_change(answer: AgentAnswer, asks_again: str) -> PanelJSON:
 @router.get("", dependencies=LOGGED_IN)
 async def exits(agent: Agent) -> AgentAnswer:
     return await agent.call(Command.EXITS_GET, timeout=30)
+
+
+@router.get("/agents", dependencies=LOGGED_IN)
+async def exit_agents(agent: Agent) -> AgentAnswer:
+    """Each exit's node agent: its mode, the version it runs, its last report."""
+    return await agent.call(Command.EXITS_AGENTS, timeout=30)
+
+
+@router.post("/mode", dependencies=MAY_CHANGE)
+async def set_exit_mode(
+    request: Annotated[ExitModeRequest, Depends(Body(ExitModeRequest, "режим агента: observe или apply", limit=2000))],
+    agent: Agent,
+) -> PanelJSON:
+    """The node agent of an exit installed anew in another mode."""
+    return relay_change(await agent.call(Command.EXIT_MODE, str(request.index), request.mode.value, timeout=90), "confirm")
 
 
 @router.post("/add", dependencies=MAY_CHANGE)

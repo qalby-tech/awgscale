@@ -3,12 +3,16 @@ from __future__ import annotations
 
 from pydantic import SecretStr
 
-from ..clients.exits import AddBody, ExitsClient, Registry, RemoveBody, UpdateBody
+from awgscale.core.nodes import NodeMode
+from awgscale.exits.models import AgentsAnswer
+
+from ..clients.exits import AddBody, ExitsClient, ModeBody, Registry, RemoveBody, UpdateBody
 from ..clients.http import ServiceDown, ServiceRefused
 from ..errors import Refused
 from ..ports import Outcome
 
 REGISTRY_TIMEOUT = 30.0
+AGENTS_TIMEOUT = 15.0                  # the exits service asks control for at most 5 s of it
 JOB_TIMEOUT = 40.0
 
 
@@ -58,3 +62,20 @@ class ExitsService:
         except ServiceDown as e:
             return Outcome(False, _away(e))
         return Outcome(True)
+
+    async def mode(self, index: int, mode: NodeMode, name: str) -> bool:
+        try:
+            moded = await self.__client.mode(ModeBody(index=index, mode=mode, name=name), JOB_TIMEOUT)
+        except ServiceRefused as e:
+            raise Refused(str(e)) from None
+        except ServiceDown as e:
+            raise Refused(_away(e)) from None
+        return moded.started
+
+    async def agents(self) -> AgentsAnswer:
+        try:
+            return await self.__client.agents(AGENTS_TIMEOUT)
+        except ServiceRefused as e:
+            raise Refused(str(e)) from None
+        except ServiceDown as e:
+            raise Refused(_away(e)) from None

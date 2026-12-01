@@ -25,12 +25,14 @@ def build_service(settings: ExitsSettings, agent: Agent) -> ExitsService:
     registry = Registry(build_store(settings))
     ssh = Ssh(settings, run)
     entry = EntryLinks(settings, run)
+    control = ControlDoor(settings)
     return ExitsService(
         settings=settings,
         registry=registry,
         ssh=ssh,
         entry=entry,
-        steps=JobSteps(settings, ssh, entry, registry, agent, ControlDoor(settings)),
+        steps=JobSteps(settings, ssh, entry, registry, agent, control),
+        control=control,
     )
 
 

@@ -539,7 +539,7 @@ def get_ledger() -> Ledger:
 READING = frozenset({
     Command.STATE, Command.CLIENTS, Command.DAY, Command.TRAFFIC, Command.JOURNAL, Command.QR, Command.DIAG, Command.UGROUPS_GET,
     Command.SPACES_GET, Command.SITES_GET, Command.CHECK, Command.PROBE, Command.BLOCK_GET, Command.DNS_LIST, Command.INVITE_LIST,
-    Command.INVITE_INFO, Command.EXITS_GET, Command.APP_ME, Command.APP_EXITS, Command.APP_OWNERS,
+    Command.INVITE_INFO, Command.EXITS_GET, Command.EXITS_AGENTS, Command.APP_ME, Command.APP_EXITS, Command.APP_OWNERS,
 })
 
 
@@ -578,6 +578,8 @@ def get_dispatcher() -> Dispatcher:
     dispatcher.register(Command.EXIT_REMOVE, Handled(exit_servers.remove, journal))
     dispatcher.register(Command.EXIT_UPDATE, Handled(exit_servers.update, journal))
     dispatcher.register(Command.EXIT_COUNTRY, Handled(exit_servers.set_country, journal))
+    dispatcher.register(Command.EXIT_MODE, Handled(exit_servers.set_mode, journal))
+    dispatcher.register(Command.EXITS_AGENTS, Handled(exit_servers.agents))
     # blocking (AdGuard) and the smart-DNS devices
     block = get_block()
     dispatcher.register(Command.BLOCK_GET, Handled(block.show))

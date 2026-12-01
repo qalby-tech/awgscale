@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, SecretStr, field_serializer
 
-from awgscale.exits.models import Job, Node
+from awgscale.core.nodes import NodeMode
+from awgscale.exits.models import AgentsAnswer, Job, Moded, Node
 
 from .http import Method, ServiceClient
 
@@ -43,6 +44,12 @@ class UpdateBody(BaseModel):
     name: str = Field(default="", description="Its name")
 
 
+class ModeBody(BaseModel):
+    index: int = Field(description="Number of the exit")
+    mode: NodeMode = Field(description="The mode its node agent is to run in")
+    name: str = Field(default="", description="Its name")
+
+
 class ExitsClient:
     def __init__(self, client: ServiceClient) -> None:
         self.__client = client
@@ -59,3 +66,10 @@ class ExitsClient:
 
     async def update(self, body: UpdateBody, timeout: float = 40) -> None:
         await self.__client.ask(Method.POST, "/v1/update", body, timeout=timeout)
+
+    async def mode(self, body: ModeBody, timeout: float = 40) -> Moded:
+        """Begins the job that installs the exit's node agent in another mode, unless it runs in it already."""
+        return Moded.model_validate(await self.__client.ask(Method.POST, "/v1/mode", body, timeout=timeout))
+
+    async def agents(self, timeout: float = 30) -> AgentsAnswer:
+        return AgentsAnswer.model_validate(await self.__client.ask(Method.GET, "/v1/agents", timeout=timeout))

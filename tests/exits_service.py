@@ -110,7 +110,7 @@ exit 0
 ''')
 tool("ping", "#!/bin/sh\nexit 0\n")
 tool("awg", '#!/bin/sh\n[ "$1" = genkey ] && echo "' + "k" * 43 + '="\n[ "$1" = pubkey ] && { cat >/dev/null; echo "' + "U" * 43 + '="; }\nexit 0\n')
-CONTROL = {"sign_fails": None, "reports": True, "signed": []}
+CONTROL = {"sign_fails": None, "reports": True, "signed": [], "nodes": None, "down": False}
 
 
 class Control(http.server.BaseHTTPRequestHandler):
@@ -136,7 +136,11 @@ class Control(http.server.BaseHTTPRequestHandler):
         self.answer(200, {"ok": True, "certificate": "CERT for " + str(body["index"]), "ca": "THE CA"})
 
     def do_GET(self):
+        if CONTROL["down"]:
+            return self.answer(503, {"ok": False, "error": "сервис сейчас не может выполнить запрос"})
         moment = __import__("datetime").datetime.now(__import__("datetime").UTC).isoformat()
+        if CONTROL["nodes"] is not None:
+            return self.answer(200, {"ok": True, "compiled": moment, "nodes": CONTROL["nodes"]})
         nodes = [{"index": i, "role": "exit", "version": None, "reported": moment if CONTROL["reports"] else None} for i in range(1, 10)]
         self.answer(200, {"ok": True, "compiled": moment, "nodes": nodes})
 
@@ -154,12 +158,16 @@ with open(os.environ["EXITS_TOKEN_FILE"], "w") as f:
     f.write("s3cret-token\n")
 with open(os.path.join(DIR, "awg0.conf"), "w") as f:
     f.write("[Interface]\nPrivateKey = x\nI1 = <b 0xabcdef>\n")
+from datetime import UTC, datetime, timedelta              # noqa: E402
+
 import uvicorn                                              # noqa: E402  (the environment above must be set first)
 from pydantic import ValidationError                        # noqa: E402
 
 from awgscale.exits.app import app                          # noqa: E402
 from awgscale.exits.factory import build_service            # noqa: E402
-from awgscale.exits.models import AddRequest, AdoptRequest, RemoveRequest, UpdateRequest  # noqa: E402
+from awgscale.control.models import NodeReport, NodeSummary  # noqa: E402
+from awgscale.exits.agents import status_of                 # noqa: E402
+from awgscale.exits.models import AddRequest, AdoptRequest, AgentStatus, ModeRequest, RemoveRequest, UpdateRequest  # noqa: E402
 from awgscale.exits.settings import get_settings            # noqa: E402
 from awgscale.service.errors import Refused                 # noqa: E402
 
@@ -205,6 +213,10 @@ class S:
     @staticmethod
     def op_adopt(d):
         return S.call(SVC.adopt(AdoptRequest(**d))).model_dump(mode="json")
+
+    @staticmethod
+    def op_mode(d):
+        return S.call(SVC.set_mode(ModeRequest(**d))).model_dump(mode="json")
 
     @staticmethod
     def job_public():
@@ -304,7 +316,7 @@ ok("image" not in whats() and "node.sh:install" in whats(), "повтор: об�
 
 # 2a. the node step, when something is not right: the job stops there (the exit is attached already); started again, it goes on
 for trouble, flags, words in (
-    ("control не подписал", {"sign": "the request names 3, not the node it is sent for"}, "control ответил 400: the request names 3"),
+    ("control не подписал", {"sign": "запрос сертификата назван 3, а прислан для узла 6"}, "Агент узла: control ответил 400: запрос сертификата назван 3, а прислан для узла 6"),
     ("iptables выхода не тот, что в образе", {"iptables": "iptables v1.8.11 (nf_tables)"}, "iptables в образе агента узла (iptables v1.8.10 (nf_tables)) не тот, что на сервере (iptables v1.8.11 (nf_tables))"),
     ("образа для выпуска выхода нет", {"release": "26.04"}, "образа агента узла для Ubuntu 26.04 на входе нет: добавьте 26.04 в NODE_RELEASES"),
     ("узел не отчитался", {"silent": True}, "не отчитался control через туннель"),
@@ -399,6 +411,83 @@ r, job = run(S.op_update, {"index": 2, "reboot": True})
 ok(job["state"] == "done" and "reboot" in whats() and whats().index("reboot") < whats().index("after-reboot") < whats().index("firewall.sh:arm") and job.get("reboot_needed") is False,
    "обновление с перезагрузкой: сервер перезагружен, проверено, что туннель поднялся сам", [job, whats()])
 
+# 7a. the node agent's mode, each exit its own: changed by a job of its own (login, the agent), recorded once the agent runs in it
+ok(S.nodes()["2"]["node_mode"] == "observe", "новый выход записан в режиме по умолчанию (EXITS_NODE_MODE): наблюдение", S.nodes()["2"])
+plan()
+r, job = run(S.op_mode, {"index": 2, "mode": "apply", "name": "exit3-de"})
+install = next((c for c in calls() if c["what"] == "node.sh:install"), {"cmd": ""})
+ok(r == {"ok": True, "started": True} and job["state"] == "done" and job["kind"] == "mode" and job["mode"] == "apply" and [s["key"] for s in job["steps"]] == ["login", "node"]
+   and "MODE=apply" in install["cmd"] and not {"update.sh", "prepare.sh", "firewall.sh:arm", "stats.sh", "link.sh", "image"} & set(whats()),
+   "смена режима: только вход и агент узла, он установлен заново в режиме «применение»; пакеты, файрвол, туннель не тронуты", [r, job, whats()])
+ok(S.nodes()["2"]["node_mode"] == "apply", "режим записан, когда агент в нём отчитался", S.nodes()["2"])
+plan()
+r, job = run(S.op_mode, {"index": 2, "mode": "apply"})
+ok(r == {"ok": True, "started": False} and calls() == [], "тот же режим ещё раз: операции нет, на сервер не заходим", r)
+plan()
+r, job = run(S.op_update, {"index": 2})
+install = next((c for c in calls() if c["what"] == "node.sh:install"), {"cmd": ""})
+ok(job["state"] == "done" and "MODE=apply" in install["cmd"], "обновление ставит агента в режиме этого выхода, а не в общем по умолчанию", install["cmd"])
+CONTROL["reports"] = False
+plan()
+r, job = run(S.op_mode, {"index": 2, "mode": "observe"})
+ok(job["state"] == "failed" and job["steps"][-1]["state"] == "fail" and S.nodes()["2"]["node_mode"] == "apply", "агент в новом режиме не отчитался: запись прежняя", [job, S.nodes()["2"]])
+CONTROL["reports"] = True
+plan()
+refusals = [run(S.op_mode, {"index": 3, "mode": "apply"})[0], run(S.op_mode, {"index": 40, "mode": "apply"})[0], run(S.op_mode, {"index": 2, "mode": "fast"})[0]]
+ok("вручную" in refusals[0] and refusals[1] == "такого выхода в записях нет" and "observe" in refusals[2] and calls() == [], "смена режима: выход, настроенный вручную, неизвестный, и режим не из двух — отказ", refusals)
+kept = json.load(open(os.environ["EXITS_STATE_FILE"]))
+kept["exitnodes"]["2"].pop("node_mode")
+json.dump(kept, open(os.environ["EXITS_STATE_FILE"], "w"))
+ok("node_mode" not in S.nodes()["2"] and S.call(SVC.agents()).agents["2"].mode.value == "observe", "запись без режима (до этой версии) — наблюдение")
+plan()
+r, job = run(S.op_mode, {"index": 2, "mode": "observe"})
+ok(r["started"] is True and job["state"] == "done" and S.nodes()["2"]["node_mode"] == "observe", "запись без режима: «наблюдение» всё же ставится заново — что запущено на выходе, запись не знает", [r, job])
+
+# 7b. the agents as the panel sees them: the record beside control's last reports
+NOW = datetime.now(UTC)
+V1 = "a" * 64
+V2 = "b" * 64
+REPORT = {"applied": V1, "mode": "apply", "pending": [], "handshake_age_seconds": 12.5, "received_bytes": 100, "sent_bytes": 200, "load": 0.25, "stats_answers": True}
+CONTROL["nodes"] = [
+    {"index": 2, "role": "exit", "version": V1, "applied": V1, "reported": NOW.isoformat(), "report": REPORT},
+    {"index": 3, "role": "exit", "version": V1, "applied": V1, "reported": (NOW - timedelta(minutes=10)).isoformat(), "report": dict(REPORT, mode="observe")},
+    {"index": 9, "role": "exit", "version": None, "error": "нет файла связи awgk9.conf", "applied": None, "reported": None, "report": None},
+]
+agents = S.call(SVC.agents()).model_dump(mode="json")
+two = agents["agents"]["2"]
+ok(agents["control"] is None and {"2", "3", "9"} <= set(agents["agents"]) and all(agent["version"] is None for index, agent in agents["agents"].items() if index not in ("2", "3", "9")), "агенты: выходы из записей и узлы, о которых знает control", agents)
+ok(two["status"] == "synced" and two["version"] == "a" * 12 and two["applied"] == "a" * 12 and two["managed"] is True and two["mode"] == "observe" and two["load"] == 0.25
+   and two["handshake_age_seconds"] == 12.5 and two["received_bytes"] == 100 and two["sent_bytes"] == 200 and two["stats_answers"] is True and two["trial"] is False and two["reported"],
+   "агент выхода 2: версии коротко, нагрузка, связь, трафик, мониторинг, время отчёта", two)
+ok(agents["agents"]["3"]["status"] == "silent" and agents["agents"]["3"]["managed"] is False, "отчёт десятиминутной давности — «нет связи»", agents["agents"]["3"])
+ok(agents["agents"]["9"]["status"] == "silent" and agents["agents"]["9"]["error"] == "нет файла связи awgk9.conf" and agents["agents"]["9"]["mode"] == "observe",
+   "узел без отчёта: «нет связи», причина, по которой его состояние не собрано", agents["agents"]["9"])
+WINDOW = timedelta(minutes=3)
+
+
+def summary(version=V1, **report):
+    return NodeSummary(index=2, role="exit", version=version, reported=NOW, report=NodeReport.model_validate(dict(REPORT, **report)))
+
+
+statuses = [
+    status_of(summary(error="awg syncconf: нет интерфейса"), NOW, WINDOW),
+    status_of(summary(error="awg syncconf: нет интерфейса", mode="observe"), NOW, WINDOW),
+    status_of(summary(mode="observe", pending=["файрвол: +tcp 443"]), NOW, WINDOW),
+    status_of(summary(trial=V1), NOW, WINDOW),
+    status_of(summary(version=V2), NOW, WINDOW),
+    status_of(summary(), NOW, WINDOW),
+    status_of(summary(), NOW + timedelta(minutes=4), WINDOW),
+    status_of(None, NOW, WINDOW),
+]
+ok(statuses == [AgentStatus.ERROR, AgentStatus.ERROR, AgentStatus.OBSERVE, AgentStatus.APPLYING, AgentStatus.APPLYING, AgentStatus.SYNCED, AgentStatus.SILENT, AgentStatus.SILENT],
+   "статус: ошибка важнее режима; наблюдение; применяется (файрвол на проверке, новая версия ещё не применена); синхронизирован; нет связи", statuses)
+CONTROL["down"] = True
+agents = S.call(SVC.agents()).model_dump(mode="json")
+ok(agents["control"] == "control ответил 503: сервис сейчас не может выполнить запрос" and "9" not in agents["agents"] and agents["agents"]["2"]["status"] == "silent",
+   "control не отвечает: одни записи и причина словами", agents)
+CONTROL["down"] = False
+CONTROL["nodes"] = None
+
 # 8. remove
 plan()
 r, job = run(S.op_remove, {"index": 2, "name": "exit3-de"})
@@ -456,6 +545,10 @@ for t in (None, "wrong", ""):
 code, r = ask("GET", "/v1/nodes")
 ok(code == 200 and r["ok"] and set(r) == {"ok", "nodes", "job", "busy", "key"} and r["nodes"]["3"]["managed"] is False and r["busy"] is False and r["key"].startswith('from="198.51.100.7" ssh-ed25519 '),
    "список: серверы, последняя операция, занятость, строка ключа", r)
+code, r = ask("GET", "/v1/agents")
+ok(code == 200 and r["ok"] is True and r["control"] is None and r["agents"]["3"]["managed"] is False, "агенты выходов через HTTP", r)
+ok(ask("POST", "/v1/mode", {"index": 3, "mode": "apply"}) == (400, {"ok": False, "error": "этот выход настроен вручную — агента узла на нём нет"}) and ask("POST", "/v1/mode", {"index": 3, "mode": "x"})[0] == 422,
+   "смена режима через HTTP: отказ словами, режим не из двух — 422")
 code, r = ask("POST", "/v1/add", dict(ADD, index=9, address="10.0.0.5"))
 ok((code, r) == (400, {"ok": False, "error": "адрес сервера: нужен внешний адрес другого сервера"}), "отказ сервиса — 400 со словами для админа", r)
 ok(ask("POST", "/v1/update", {"index": 3}) == (400, {"ok": False, "error": "этот выход настроен вручную — сервис на него не заходит. Обновите его сами или подключите заново через панель"})

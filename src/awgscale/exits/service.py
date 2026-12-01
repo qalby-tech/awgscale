@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from pydantic import SecretStr
@@ -12,10 +12,13 @@ from awgscale.core.clock import utc_now
 from awgscale.core.links import LinkPlan
 from awgscale.service.errors import Refused
 
+from .agents import agent_of
+from .control import ControlDoor
 from .entry import EntryLinks
 from .errors import Failed
 from .models import (
-    AddRequest, Adopted, AdoptRequest, Job, JobKind, JobState, Node, NodesAnswer, Removed, RemoveRequest, Started, Step, StepKey, StepState, UpdateRequest,
+    AddRequest, Adopted, AdoptRequest, AgentsAnswer, Job, JobKind, JobState, Moded, ModeRequest, Node, NodesAnswer, Removed, RemoveRequest, Started, Step,
+    StepKey, StepState, UpdateRequest,
 )
 from .registry import Registry
 from .settings import ExitsSettings
@@ -26,15 +29,26 @@ log = logging.getLogger("awgscale.exits")
 
 Clock = Callable[[], datetime]
 ERROR_LENGTH = 200
+AGENTS_TIMEOUT = 5.0                   # the panel's look at the agents does not wait out a control that hangs
 
 
 class ExitsService:
-    def __init__(self, settings: ExitsSettings, registry: Registry, ssh: Ssh, entry: EntryLinks, steps: JobSteps, clock: Clock = utc_now) -> None:
+    def __init__(
+        self,
+        settings: ExitsSettings,
+        registry: Registry,
+        ssh: Ssh,
+        entry: EntryLinks,
+        steps: JobSteps,
+        control: ControlDoor,
+        clock: Clock = utc_now,
+    ) -> None:
         self.__settings = settings
         self.__registry = registry
         self.__ssh = ssh
         self.__entry = entry
         self.__steps = steps
+        self.__control = control
         self.__clock = clock
         self.__busy = asyncio.Lock()           # held while a job runs
         self.__current: Job | None = None
@@ -98,8 +112,9 @@ class ExitsService:
             job.state = JobState.DONE
             job.finished = self.__clock()
             await self.__registry.save_job(job)
-            if job.kind in (JobKind.ADD, JobKind.UPDATE):
-                await self.__registry.set_node(job.index, updated=self.__clock())
+            if job.kind in (JobKind.ADD, JobKind.UPDATE, JobKind.MODE):
+                # the mode only now: the record never names a mode the agent was not installed in
+                await self.__registry.set_node(job.index, updated=self.__clock(), node_mode=work.node.mode)
             log.info("job %s for exit %s done", job.kind.value, job.index)
         except Exception as e:                         # the record could not be kept: the job is over all the same
             log.error("job %s for exit %s lost: %s: %s", job.kind.value, job.index, type(e).__name__, str(e)[:ERROR_LENGTH])
@@ -146,7 +161,12 @@ class ExitsService:
             raise Refused(f"номер {request.index} занят другим сервером")
         if mine and not mine.managed:
             raise Refused("этот выход настроен не этим сервисом — им он не управляет")
-        node = Node(address=request.address, ssh_port=request.ssh_port, added=mine.added if mine else None)
+        node = Node(
+            address=request.address,
+            ssh_port=request.ssh_port,
+            added=mine.added if mine else None,
+            node_mode=mine.node_mode if mine and mine.node_mode else self.__settings.node_mode,
+        )
         await self.__start(JobKind.ADD, request.index, node, request.password, name=request.name, weight=request.weight)
         return Started()
 
@@ -158,6 +178,35 @@ class ExitsService:
             raise Refused("этот выход настроен вручную — сервис на него не заходит. Обновите его сами или подключите заново через панель")
         await self.__start(JobKind.UPDATE, request.index, node, name=request.name, reboot=request.reboot)
         return Started()
+
+    async def set_mode(self, request: ModeRequest) -> Moded:
+        """The node agent of an exit installed anew in another mode: a job of two steps (login, the agent), its
+        container recreated with the new settings. The record takes the mode once the agent has reported in it."""
+        node = await self.__registry.node(request.index)
+        if not node:
+            raise Refused("такого выхода в записях нет")
+        if not node.managed:
+            raise Refused("этот выход настроен вручную — агента узла на нём нет")
+        if node.node_mode is request.mode:
+            return Moded(started=False)
+        await self.__start(JobKind.MODE, request.index, node.model_copy(update={"node_mode": request.mode}), name=request.name, mode=request.mode)
+        return Moded(started=True)
+
+    async def agents(self) -> AgentsAnswer:
+        """Every exit's node agent: the mode recorded here, and what control knows. Control away: the records alone, and why."""
+        nodes = await self.__registry.nodes()
+        try:
+            known = {summary.index: summary for summary in (await self.__control.nodes(AGENTS_TIMEOUT)).nodes}
+            said = None
+        except Failed as e:
+            known = {}
+            said = str(e)
+        now = self.__clock()
+        silent_after = timedelta(seconds=self.__settings.node_silent_seconds)
+        return AgentsAnswer(
+            agents={str(index): agent_of(index, nodes.get(index), known.get(index), now, silent_after) for index in sorted(set(nodes) | set(known))},
+            control=said,
+        )
 
     async def remove(self, request: RemoveRequest) -> Removed:
         """The entry's side goes at once (the caller has taken the exit out of the cascade already);

@@ -405,7 +405,7 @@ code, body = call(local("POST", "/v1/sign", {"index": 3, "request": open(three_c
 three_text = subprocess.run(["openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"], input=body["certificate"] if code == 200 else "", capture_output=True, text=True).stdout
 ok(code == 200 and three_text.strip() == "subject=CN=3" and body["ca"] == open(PEM_CA).read(), "входная дверь: запрос узла 3 подписан, к сертификату приложен CA", (code, body))
 code, body = call(local("POST", "/v1/sign", {"index": 4, "request": open(three_csr).read()}))
-ok(code == 400 and "not the node it is sent for" in body["error"], "запрос с CN=3, присланный для узла 4, не подписывается", (code, body))
+ok(code == 400 and body["error"] == "запрос сертификата назван 3, а прислан для узла 4", "запрос с CN=3, присланный для узла 4, не подписывается", (code, body))
 _, panel_csr = request("panel", DOOR)
 ok(call(local("POST", "/v1/sign", {"index": 3, "request": open(panel_csr).read()}))[0] == 400, "запрос панели через дверь для узлов не подписывается")
 ok(call(local("POST", "/v1/sign", {"index": 3, "request": open(three_csr).read()}, token="wrong"))[0] == 401 and call(local("GET", "/v1/health", token=None))[0] == 401,

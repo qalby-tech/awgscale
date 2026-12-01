@@ -166,6 +166,11 @@ PLANS: Mapping[JobKind, tuple[StepPlan, ...]] = {
         StepPlan(StepKey.LOGIN, "Вход на сервер"),
         StepPlan(StepKey.CLEAN, "Уборка на сервере"),
     ),
+    # the agent alone, installed anew in the exit's mode: its container is recreated with the new settings
+    JobKind.MODE: (
+        StepPlan(StepKey.LOGIN, "Вход на сервер"),
+        StepPlan(StepKey.NODE, "Агент узла"),
+    ),
 }
 
 
@@ -309,7 +314,7 @@ class JobSteps:
                 "CERT_B64": base64.b64encode(signed.certificate.encode()).decode(),
                 "CA_B64": base64.b64encode(signed.ca.encode()).decode(),
                 "CONTROL_URL": f"https://{work.plan.entry_address}:{settings.control_port}",
-                "MODE": settings.node_mode.value,
+                "MODE": work.node.mode.value,
             },
         )
 

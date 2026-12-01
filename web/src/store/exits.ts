@@ -6,7 +6,15 @@
 import { create } from "zustand";
 
 import { api, ApiError, post } from "@/lib/api";
-import { JobState, type Exit, type ExitNode, type ExitsRegistry } from "@/lib/types";
+import {
+  JobState,
+  NodeMode,
+  type Exit,
+  type ExitAgent,
+  type ExitAgents,
+  type ExitNode,
+  type ExitsRegistry,
+} from "@/lib/types";
 import type { MenuItem } from "@/ui/menu";
 import { fail, toast } from "@/ui/toast";
 
@@ -14,12 +22,22 @@ import { isLocked, Lock, refreshState, withLock } from "./core";
 
 interface ExitsState {
   registry: ExitsRegistry | null;
+  /** Each exit's node agent, as control last heard from it. */
+  agents: ExitAgents | null;
+  /** The exit whose agent form is open. */
+  agentOpen: number | null;
   /** The «new exit» form is open (the map opens it too). */
   formOpen: boolean;
   sharesOpen: boolean;
 }
 
-export const useExits = create<ExitsState>(() => ({ registry: null, formOpen: false, sharesOpen: false }));
+export const useExits = create<ExitsState>(() => ({
+  registry: null,
+  agents: null,
+  agentOpen: null,
+  formOpen: false,
+  sharesOpen: false,
+}));
 
 const set = useExits.setState;
 
@@ -36,6 +54,27 @@ export async function loadExits(): Promise<void> {
   } catch {
     /* the table works without it */
   }
+}
+
+export async function loadAgents(): Promise<void> {
+  try {
+    set({ agents: await api<ExitAgents>("/api/exits/agents") });
+  } catch {
+    /* the table works without it */
+  }
+}
+
+export const openAgent = (index: number | null): void => set({ agentOpen: index });
+
+export const exitAgent = (agents: ExitAgents | null, index: number): ExitAgent | null =>
+  agents?.agents?.[index] ?? null;
+
+/** The node agent of an exit installed anew in another mode; applying is asked about first. */
+export function setExitMode(exit: Exit, mode: NodeMode): void {
+  if (mode === NodeMode.Apply && !confirm("Перевести агента «" + exit.name + "» в применение?")) return;
+  exitCall("/api/exits/mode", { index: exit.index, mode }, exit.name + ": смена режима начата")
+    .catch(fail)
+    .finally(() => void loadAgents());
 }
 
 export const openExitForm = (open: boolean): void => set({ formOpen: open });

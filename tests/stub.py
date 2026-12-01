@@ -52,6 +52,10 @@ def fresh():
                 "exit": ex, "pin": None, "online": on, "down_bps": float(dn), "up_bps": float(up)} for n, o, on, ex, rx, tx, dn, up, d in users]
     return {
         "clients": clients, "weights": {1: 2, 3: 1}, "countries": {"1": "nl", "3": None}, "exits_down": [], "next_ip": 20, "pending": [],
+        # the node agents on the exits: exit1-nl observes and would change two things; exit2-nl was set up by hand and has none
+        "agents": {"1": {"index": 1, "managed": True, "mode": "observe", "status": "observe", "version": "3f9c2a71b0de", "applied": "8e41d07c5a92", "reported": now - 40, "error": None,
+                         "handshake_age_seconds": 25.0, "received_bytes": 81234567, "sent_bytes": 12345678, "load": 0.18, "stats_answers": True,
+                         "pending": ["файрвол: +tcp 8443", "связь: MTU 1280 → 1420"], "trial": False}},
         "ugroups": [{"id": "g00001", "name": "Дом", "space": False, "exit": None, "filter": "std", "members": ["anna_phone", "tv_gostinaya", "olga_ipad", "max_phone"]},
                     {"id": "g00002", "name": "Офис", "space": False, "exit": None, "filter": "std", "members": ["ivan_laptop", "petr_phone", "printer_office"]},
                     {"id": "g00003", "name": "Дача", "space": True, "exit": None, "filter": "std", "members": ["router_dacha", "tv_dacha"]}],
@@ -326,6 +330,23 @@ def post(path, d):
         S["countries"][str(index)] = country
         jadd(f"Выход {name}: страна {country.upper()}")
         return 200, {"ok": True, "index": index, "name": name, "country": country}
+    if path == "/api/exits/mode":
+        # the agent is installed anew in the mode; in the stand-in it reports in it at once
+        agent = S["agents"].get(str(d.get("index")))
+        if d.get("mode") not in ("observe", "apply"):
+            return 400, {"ok": False, "error": "режим агента: observe или apply"}
+        if agent is None or not agent["managed"]:
+            return 400, {"ok": False, "error": "этот выход настроен вручную — агента узла на нём нет"}
+        name = {1: "exit1-nl", 3: "exit2-nl"}[d["index"]]
+        if agent["mode"] == d["mode"]:
+            return 200, {"ok": True, "index": d["index"], "name": name, "mode": d["mode"], "already": True}
+        applying = d["mode"] == "apply"
+        agent.update(mode=d["mode"], status="synced" if applying else "observe", reported=int(time.time()),
+                     **({"applied": agent["version"], "pending": []} if applying else {}))
+        S["exit_job"] = {"id": "2", "kind": "mode", "index": d["index"], "name": name, "address": "198.51.100.38", "state": "done", "error": None, "started": int(time.time()), "finished": int(time.time()),
+                         "mode": d["mode"], "steps": [{"key": "login", "title": "Вход на сервер", "state": "done"}, {"key": "node", "title": "Агент узла", "state": "done"}]}
+        jadd(f"Начата смена режима агента выхода {name}: " + ("применение" if applying else "наблюдение"))
+        return 200, {"ok": True, "index": d["index"], "name": name, "mode": d["mode"], "already": False}
     if path in ("/api/exits/rename", "/api/exits/remove", "/api/exits/update"):
         if d.get("index") not in S["weights"]:
             return 400, {"ok": False, "error": "нет такого выхода"}
@@ -623,6 +644,8 @@ def get(path, q, names=()):
     if path == "/api/exits":
         return 200, {"ok": True, "nodes": {"1": {"address": "198.51.100.38", "managed": True}, "3": {"address": "198.51.100.163", "managed": False}},
                      "job": S.get("exit_job"), "busy": False, "key": "ssh-ed25519 AAAA vpn-entry-exits", "countries": dict(S["countries"]), "stored": dict(S["countries"])}
+    if path == "/api/exits/agents":
+        return 200, {"ok": True, "agents": json.loads(json.dumps(S["agents"])), "control": None}
     if path == "/api/state":
         return 200, state()
     if path == "/api/clients":

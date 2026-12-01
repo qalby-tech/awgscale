@@ -10,13 +10,13 @@ from ..cascade.models import MAX_EXITS, MAX_INDEX, MIN_INDEX, CascadeChanged, Ca
 from ..cascade.service import CascadeService
 from ..clients.exits import Registry
 from ..clients.http import ERROR_LENGTH
-from ..commands import AUTO_COUNTRY, ExitAdd, ExitAttach, ExitCountry, ExitRemove, ExitRename, ExitsGet, ExitUpdate
+from ..commands import AUTO_COUNTRY, ExitAdd, ExitAttach, ExitCountry, ExitMode, ExitRemove, ExitRename, ExitsAgents, ExitsGet, ExitUpdate
 from ..errors import Refused, StoreDown
 from ..payloads import decode
 from ..ports import CascadeStore, CountryFinder, ExitsGate, KeptPins, WorkingExits
 from ..shares import shares_with
 from ..iso_countries import country_in_name, is_country
-from .models import AddStarted, CountryChanged, ExitChanged, NewServer, ProvenExit, ServersShown, UpdateStarted, link_address, link_iface
+from .models import AddStarted, AgentsShown, CountryChanged, ExitChanged, NewServer, ModeStarted, ProvenExit, ServersShown, UpdateStarted, link_address, link_iface
 
 log = logging.getLogger("awgscale.agent")
 
@@ -228,3 +228,15 @@ class ExitServers:
         if not begun.ok:
             raise Refused(begun.said or "сервис выходов не отвечает")
         return UpdateStarted(index=index, name=name, reboot=reboot)
+
+    async def set_mode(self, request: ExitMode) -> ModeStarted:
+        """The node agent of an exit installed anew in another mode (observe or apply); the job is followed like any other."""
+        settings = await self.__stored()
+        index = _index_in(request.index, settings)
+        name = _name_of(index, settings)
+        started = await self.__exits.mode(index, request.mode, name)
+        return ModeStarted(index=index, name=name, mode=request.mode, already=not started)
+
+    async def agents(self, _request: ExitsAgents) -> AgentsShown:
+        """Every exit's node agent, as the exits service and control know it."""
+        return AgentsShown(answer=await self.__exits.agents())

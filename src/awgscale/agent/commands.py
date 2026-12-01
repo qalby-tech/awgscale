@@ -14,6 +14,7 @@ from typing import Annotated, ClassVar, Literal, Self, Sequence, get_args, get_o
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, Strict, ValidationError
 
+from awgscale.core.nodes import NodeMode
 from awgscale.core.patterns import EXIT_NAME_RE, HOST_RE, NAME_RE, URL_PATH_RE
 from awgscale.watch.conf import RouteMode
 
@@ -125,6 +126,8 @@ class Command(StrEnum):
     EXIT_REMOVE = "exit-remove"
     EXIT_UPDATE = "exit-update"
     EXIT_COUNTRY = "exit-country"
+    EXIT_MODE = "exit-mode"
+    EXITS_AGENTS = "exits-agents"
     WEIGHTS_SET = "weights-set"
     COUNTRY_SET = "country-set"
     APP_ME = "app-me"
@@ -285,6 +288,10 @@ class InviteList(NoArguments):
 
 class ExitsGet(NoArguments):
     command = Command.EXITS_GET
+
+
+class ExitsAgents(NoArguments):
+    command = Command.EXITS_AGENTS
 
 
 class Add(CommandRequest):
@@ -484,6 +491,13 @@ class ExitCountry(CommandRequest):
     country: ExitCountryChoice = Field(description='Where it is (ISO 3166 two-letter code, lower case), or "auto": found again by its address')
 
 
+class ExitMode(CommandRequest):
+    command = Command.EXIT_MODE
+
+    index: ExitIndex = Field(description="Number of the exit")
+    mode: NodeMode = Field(description="The mode its node agent is to run in: observe or apply")
+
+
 class WeightsSet(CommandRequest):
     command = Command.WEIGHTS_SET
 
@@ -549,7 +563,7 @@ REQUESTS: dict[Command, type[CommandRequest]] = {
         State, Clients, DayTraffic, Traffic, Journal, Add, Remove, Expire, Qr, Diag, Suspend, UserExit, UgroupsGet, UgroupsSet, SpacesGet, SpacesSet,
         SitesGet, SitesSet, SitesRefresh, ModeSet, Check, Probe, BlockGet, BlockSet, BlockLists, DnsList, DnsAdd, DnsRemove,
         InviteList, InviteAdd, InviteRemove, InviteInfo, InviteRedeem, ExitsGet, ExitAdd, ExitAttach, ExitRename, ExitRemove,
-        ExitUpdate, ExitCountry, WeightsSet, CountrySet, AppMe, AppExits, AppOwners, AppExit, AppFilter,
+        ExitUpdate, ExitCountry, ExitMode, ExitsAgents, WeightsSet, CountrySet, AppMe, AppExits, AppOwners, AppExit, AppFilter,
         AppRoute,
         RuleRoutesSet,
         RulesGet,

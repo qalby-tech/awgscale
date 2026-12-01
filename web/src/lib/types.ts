@@ -304,6 +304,7 @@ export enum JobKind {
   Add = "add",
   Update = "update",
   Clean = "clean",
+  Mode = "mode",
 }
 export enum JobState {
   Running = "running",
@@ -345,4 +346,51 @@ export interface ExitsRegistry {
   countries?: Record<string, string | null>;
   /** The country stored for each exit (found by its address or set by the admin); null: only guessed from its name. */
   stored?: Record<string, string | null>;
+}
+
+// ── the node agents on the exits ─────────────────────────────────────────────
+
+/** How a node agent treats its state: says what it would change, or changes it. */
+export enum NodeMode {
+  Observe = "observe",
+  Apply = "apply",
+}
+
+/** A node agent in one word, as the server computes it. */
+export enum AgentStatus {
+  Synced = "synced",
+  Observe = "observe",
+  Applying = "applying",
+  Error = "error",
+  Silent = "silent",
+}
+
+export interface ExitAgent {
+  index: number;
+  /** Made by the exits service: its mode can be changed. */
+  managed: boolean;
+  mode: NodeMode;
+  status: AgentStatus;
+  /** The version compiled for it, short; null when none could be. */
+  version: string | null;
+  /** The version it last said it runs, short. */
+  applied: string | null;
+  /** When it last reported, in seconds; null before its first report. */
+  reported: number | null;
+  error: string | null;
+  handshake_age_seconds: number | null;
+  received_bytes: number;
+  sent_bytes: number;
+  load: number | null;
+  stats_answers: boolean | null;
+  /** What the last state asks to change, in short words. */
+  pending: string[];
+  /** A firewall change is on trial. */
+  trial: boolean;
+}
+
+export interface ExitAgents {
+  agents?: Record<string, ExitAgent>;
+  /** Why control could not be asked; null when it answered. */
+  control?: string | null;
 }

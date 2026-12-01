@@ -231,7 +231,7 @@ tr.sel td{background:var(--raised)}
 @media (max-width:419px){.ublock .group-head{gap:2px}.ublock .btn.small{padding:0 8px}}
 .btn.small{height:32px;padding:0 12px;font-size:13px}
 .t-dns{min-width:460px}
-.t-srv{min-width:760px}
+.t-srv{min-width:880px}
 @media (max-width:640px){
   .t-users,.t-dns{min-width:0}
   .t-users .c-wide,.t-dns .c-wide{display:none}
@@ -255,6 +255,19 @@ td small{display:block;font-size:12px;line-height:16px;color:var(--muted);font-w
 .exit-form .share-row .input{flex:0 0 84px;width:84px;text-align:right}
 .exit-form.shares .card-title{flex:1 1 100%}.exit-form.shares .share-row{flex:1 1 100%}.exit-form.shares .share-row span:first-child{min-width:140px;color:var(--ink);font-weight:600}
 .exit-form .hint,.job .hint{flex:1 1 100%;font-size:12px;line-height:16px;color:var(--muted)}
+.agent-cell{padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.agent-cell:hover{text-decoration:underline}
+.agent-form{display:flex;flex-direction:column;gap:14px;max-width:560px}
+.agent-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.agent-field{display:flex;flex-direction:column;gap:6px}
+.agent-label{font-size:13px;color:var(--ink2)}
+.agent-form .seg{align-self:flex-start}
+.agent-kvs{display:flex;flex-direction:column;gap:6px}
+.agent-kvs .kv{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.agent-kvs .kv>span{color:var(--ink2)}
+.agent-kvs .kv b{font-weight:600;text-align:right}
+.agent-kvs .kv b.bad{color:var(--crit-ink)}
+.agent-pending{margin:0;padding-left:18px;font-size:13px;line-height:20px}
 .job{display:flex;flex-direction:column;gap:8px}
 .job ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px}
 .job li{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}

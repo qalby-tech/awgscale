@@ -12,6 +12,8 @@ from typing import Any, Mapping, Protocol, Sequence
 
 from pydantic import SecretStr
 
+from awgscale.core.nodes import NodeMode
+from awgscale.exits.models import AgentsAnswer
 from awgscale.watch.models import Status as WatchState
 
 from .adguard.models import Counters
@@ -220,6 +222,15 @@ class ExitsGate(Protocol):
         ...
 
     async def update(self, index: int, reboot: bool, name: str) -> Outcome: ...
+
+    async def mode(self, index: int, mode: NodeMode, name: str) -> bool:
+        """Begins the job that installs the exit's node agent in this mode. → was one begun (false: it runs in it
+        already). Refused, in the service's words or ours."""
+        ...
+
+    async def agents(self) -> AgentsAnswer:
+        """Every exit's node agent: its mode and what control knows of it. Refused, in the service's words or ours."""
+        ...
 
 
 class WorkingExits(Protocol):

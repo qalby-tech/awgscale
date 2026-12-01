@@ -6,7 +6,8 @@ from typing import Any, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from awgscale.exits.models import Job, Node
+from awgscale.core.nodes import NodeMode
+from awgscale.exits.models import AgentsAnswer, ExitAgent, Job, Node
 
 from ..cascade.models import EXIT_NAME_RE, MAX_INDEX, MIN_INDEX, CascadeChanged, CascadeSettings, ExitSetting
 from ..clients.exits import Registry
@@ -132,6 +133,36 @@ class ServersShown(BaseModel):
             "countries": {str(index): country for index, country in self.countries.items()},
             "stored": {str(index): country for index, country in self.stored.items()},
         }
+
+
+def _agent_shown(agent: ExitAgent) -> dict[str, Any]:
+    return agent.model_dump(mode="json") | {"reported": _seconds(agent.reported)}
+
+
+class AgentsShown(BaseModel):
+    """Every exit's node agent as the page shows it."""
+
+    answer: AgentsAnswer = Field(description="The exits service's answer")
+
+    def wire(self) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "agents": {index: _agent_shown(agent) for index, agent in self.answer.agents.items()},
+            "control": self.answer.control,
+        }
+
+
+class ModeStarted(BaseModel):
+    """The job that installs an exit's node agent in another mode has begun, or it runs in that mode already."""
+
+    ok: bool = Field(default=True, description="Always true: a refusal has another shape")
+    index: int = Field(description="Number of the exit")
+    name: str = Field(description="Its name")
+    mode: NodeMode = Field(description="The mode asked for")
+    already: bool = Field(description="It runs in that mode already: nothing begun")
+
+    def wire(self) -> dict[str, Any]:
+        return self.model_dump(mode="json")
 
 
 class AddStarted(BaseModel):

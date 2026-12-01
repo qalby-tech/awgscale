@@ -57,6 +57,7 @@ from awgscale.agent.ports import Outcome  # noqa: E402
 from awgscale.agent.protocol import Caller, SocketRequest  # noqa: E402
 from awgscale.agent.tunnel import endpoint_host  # noqa: E402
 from awgscale.agent.users.directory import user_of  # noqa: E402
+from awgscale.exits.models import AgentsAnswer  # noqa: E402
 
 LOOP = asyncio.new_event_loop()
 PASS = FAIL = 0
@@ -142,6 +143,8 @@ class World:
         self.asked = []
         self.lines = []
         self.saved = []                   # every document that was stored
+        self.mode_starts = True           # the exits service begins a job for a new mode (false: the agent runs in it already)
+        self.agents = {"agents": {}, "control": None}
 
     def working(self, **states):
         for index, state in states.items():
@@ -224,6 +227,20 @@ class NewPath:
                 w.asked.append(("exits", "update", index, reboot, name))
                 return Outcome(*w.exits_answer())
 
+            async def mode(self, index, mode, name):
+                w.asked.append(("exits", "mode", index, mode.value, name))
+                done, said = w.exits_answer()
+                if not done:
+                    raise errors.Refused(said)
+                return w.mode_starts
+
+            async def agents(self):
+                w.asked.append(("exits", "agents"))
+                done, said = w.exits_answer()
+                if not done:
+                    raise errors.Refused(said)
+                return AgentsAnswer.model_validate(w.agents)
+
         class Groups:
             async def records(self):
                 return [g for g in json.loads(json.dumps(w.groups)) if isinstance(g, dict)]
@@ -267,6 +284,8 @@ class NewPath:
             dispatcher.register(Command.EXIT_REMOVE, Handled(service.remove, journal))
             dispatcher.register(Command.EXIT_UPDATE, Handled(service.update, journal))
             dispatcher.register(Command.EXIT_COUNTRY, Handled(service.set_country, journal))
+            dispatcher.register(Command.EXIT_MODE, Handled(service.set_mode, journal))
+            dispatcher.register(Command.EXITS_AGENTS, Handled(service.agents))
             return dispatcher
         self.dispatcher = LOOP.run_until_complete(make())
 
@@ -867,7 +886,38 @@ def t_countries_in_database():
        "фоновая проверка записала страны в базу (из имён выходов); всё остальное в документе — как было; сторож не спрошен", [row["exits"], world.asked])
 
 
+def t_mode_and_agents():
+    print("\n— режим агента выхода и агенты глазами панели")
+    world = World("mode")
+    path = NewPath(world)
+    answer = path.ask(["exit-mode", "1", "apply"])
+    ok(answer == {"ok": True, "index": 1, "name": "exit1-nl", "mode": "apply", "already": False} and world.asked == [("exits", "mode", 1, "apply", "exit1-nl")]
+       and world.journal()[-1]["text"] == "Начата смена режима агента выхода exit1-nl: применение", "смена режима: сервису выходов — номер, режим, имя; в журнале строка", [answer, world.asked, world.journal()])
+    world.mode_starts = False
+    world.lines.clear()
+    answer = path.ask(["exit-mode", "1", "observe"])
+    ok(answer["already"] is True and world.journal() == [], "агент уже в этом режиме: ответ так и говорит, в журнале ничего", [answer, world.journal()])
+    world.exits_refuse = "этот выход настроен вручную — агента узла на нём нет"
+    world.lines.clear()
+    answer = path.ask(["exit-mode", "3", "apply"])
+    ok(answer["ok"] is False and answer["error"] == "этот выход настроен вручную — агента узла на нём нет", "отказ сервиса выходов — его словами", answer)
+    world.exits_refuse = None
+    ok(path.ask(["exit-mode", "9", "apply"])["error"] == "нет такого выхода" and parse(["exit-mode", "1", "fast"]) is None and parse(["exit-mode", "1"]) is None,
+       "нет такого выхода; режим не из двух и без режима — не команда")
+    moment = "2026-01-02T03:04:05Z"
+    world.agents = {"agents": {"1": {"index": 1, "managed": True, "mode": "apply", "status": "synced", "version": "a" * 12, "applied": "a" * 12, "reported": moment,
+                                     "load": 0.5, "pending": ["файрвол: +tcp 443"], "trial": False}}, "control": None}
+    world.asked.clear()
+    answer = path.ask(["exits-agents"])
+    one = answer["agents"]["1"]
+    ok(answer["ok"] is True and answer["control"] is None and one["reported"] == 1767323045 and one["status"] == "synced" and one["pending"] == ["файрвол: +tcp 443"] and one["mode"] == "apply"
+       and world.asked == [("exits", "agents")], "агенты: как их отдаёт сервис выходов, время отчёта — секундами для страницы", answer)
+    world.exits_away = "сервис выходов не отвечает"
+    ok(path.ask(["exits-agents"]) == {"ok": False, "error": "сервис выходов не отвечает"}, "сервис выходов не отвечает — так и сказано")
+
+
 def main():
+    t_mode_and_agents()
     t_commands()
     t_numbers_and_shares()
     t_working()

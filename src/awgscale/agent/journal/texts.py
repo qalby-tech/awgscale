@@ -6,6 +6,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from awgscale.agent.commands import AUTO_COUNTRY, AUTO_EXIT, AUTO_FILTER, NO_TERM, Command, RouteChoice, RuleRoute, Switch
 from awgscale.agent.shares import shares_percent
 from awgscale.agent.users.models import NO_DOH
+from awgscale.core.nodes import NodeMode
 from awgscale.watch.conf import RouteMode
 
 Reply = Mapping[str, Any]
@@ -205,6 +206,10 @@ def describe(arguments: Sequence[str], before: Before, reply: Reply) -> Sentence
         return f"Выход {reply.get('name')} удалён", False
     if command == Command.EXIT_UPDATE:
         return f"Начато обновление выхода {reply.get('name')}" + (" с перезагрузкой" if reply.get("reboot") else ""), False
+    if command == Command.EXIT_MODE:
+        if reply.get("already"):
+            return NOTHING
+        return f"Начата смена режима агента выхода {reply.get('name')}: " + ("применение" if reply.get("mode") == NodeMode.APPLY else "наблюдение"), False
     if command == Command.USER_EXIT:
         where = "выход по группе или авто" if arguments[1] == AUTO_EXIT else "выход " + str(reply.get("exit_name") or arguments[1])
         return f"{names(arguments[2:], SHOWN_USERS)}: {where}", False

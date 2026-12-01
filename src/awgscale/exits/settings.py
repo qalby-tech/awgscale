@@ -43,8 +43,12 @@ class ExitsSettings(BaseSettings):
         description="Where control listens for the nodes, on the entry's end of each link: control's own setting, so the two never differ",
     )
     node_images: Path = Field(default=Path("/node-images"), description="The node agent's images, one per Ubuntu release (put there by the deploy): awgscale-node-<release>.tar.gz")
-    node_mode: NodeMode = Field(default=NodeMode.OBSERVE, description="The mode a node agent is installed in: observe (says what it would change) or apply")
+    node_mode: NodeMode = Field(
+        default=NodeMode.OBSERVE,
+        description="The mode the node agent of a new exit is installed in: observe (says what it would change) or apply; each exit keeps its own after that",
+    )
     node_report_seconds: float = Field(default=90, gt=0, description="How long a node just installed has to report to control before the step fails")
+    node_silent_seconds: float = Field(default=180, gt=0, description="A node whose last report is older than this is shown as silent (it reports every minute)")
 
     @property
     def key_file(self) -> Path:

@@ -53,7 +53,7 @@ class Authority:
     async def __openssl(self, args: list[str], stdin: str | None = None) -> str:
         done = await self.__run([self.__settings.openssl, *args], stdin, OPENSSL_TIMEOUT)
         if not done.ok:
-            raise Refused(f"openssl: {done.err[:ERROR_LENGTH]}")
+            raise Refused(f"openssl отказал: {done.err.strip()[:ERROR_LENGTH]}")
         return done.out
 
     async def __signed(self, request: str, purpose: Purpose) -> str:
@@ -95,15 +95,15 @@ class Authority:
         """A node's (or the panel's) certificate for its request. Refused when the request's own signature does
         not hold, or its name is anything but one exit's number or the panel — or, when `expected` is given, anyone else."""
         if not self.__settings.ca_key.exists():
-            raise Refused("there is no CA yet: python -m awgscale.control ca-init")
+            raise Refused("CA ещё не создан: python -m awgscale.control ca-init")
         said = await self.__openssl(["req", "-noout", "-verify", "-subject", "-nameopt", "RFC2253"], request)
         subject = SUBJECT_RE.search(said)
         name = CLIENT_NAME_RE.match(subject["name"].strip()) if subject else None
         caller = Caller.named(name["common_name"]) if name else None
         if caller is None:
-            raise Refused("the request's name must be CN=<the exit's number> or CN=panel, and nothing else")
+            raise Refused("в запросе сертификата должно быть одно имя: CN=<номер выхода> или CN=panel")
         if expected is not None and caller != expected:
-            raise Refused(f"the request names {name['common_name'] if name else '?'}, not the node it is sent for")
+            raise Refused(f"запрос сертификата назван {name['common_name'] if name else '?'}, а прислан для узла {expected.index}")
         return await self.__signed(request, Purpose.CLIENT)
 
     def ca_certificate(self) -> str:
@@ -111,4 +111,4 @@ class Authority:
         try:
             return self.__settings.ca_cert.read_text()
         except OSError:
-            raise Refused("there is no CA yet: python -m awgscale.control ca-init") from None
+            raise Refused("CA ещё не создан: python -m awgscale.control ca-init") from None

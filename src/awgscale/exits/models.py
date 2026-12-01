@@ -10,6 +10,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, 
 
 from awgscale.core.clock import moment_of
 from awgscale.core.links import MAX_EXIT_INDEX
+from awgscale.core.nodes import NodeMode
 from awgscale.core.patterns import EXIT_NAME_RE
 
 # The interface of the link to an exit:   awgk1   awgk12
@@ -19,12 +20,13 @@ IFACE_RE = re.compile(
     """,
     re.VERBOSE,
 )
-JOB_KIND_FIELDS = ("weight", "reboot", "facts", "reboot_needed")       # what only some kinds of job have
+JOB_KIND_FIELDS = ("weight", "reboot", "facts", "reboot_needed", "mode")       # what only some kinds of job have
 DEFAULT_SSH_PORT = 22
 MAX_PORT = 65535
 MIN_SHARE = 1
 MAX_SHARE = 99
 MAX_PASSWORD_LENGTH = 200
+SHORT_VERSION_LENGTH = 12              # a state's version as the panel and the logs show it
 
 
 # ── the pieces requests are made of ──────────────────────────────────────────
@@ -98,6 +100,7 @@ class Node(BaseModel):
     iface: str | None = Field(default=None, description="The entry's interface, when it is not awgk<index>")
     added: Moment | None = Field(default=None, description="When the server became an exit")
     updated: Moment | None = Field(default=None, description="When a job on it last finished well")
+    node_mode: NodeMode | None = Field(default=None, description="The mode its node agent is installed in; None (a record from before the agent) is observe")
 
     @model_serializer(mode="wrap")
     def _without_empty(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -108,6 +111,11 @@ class Node(BaseModel):
     def wire(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
 
+    @property
+    def mode(self) -> NodeMode:
+        """The mode its node agent runs in, as recorded."""
+        return self.node_mode or NodeMode.OBSERVE
+
 
 # ── jobs ─────────────────────────────────────────────────────────────────────
 
@@ -115,6 +123,7 @@ class JobKind(StrEnum):
     ADD = "add"
     UPDATE = "update"
     CLEAN = "clean"
+    MODE = "mode"
 
 
 class JobState(StrEnum):
@@ -169,6 +178,7 @@ class Job(BaseModel):
     reboot: bool | None = Field(default=None, description="update: restart the server")
     facts: str | None = Field(default=None, description="What the server said about itself")
     reboot_needed: bool | None = Field(default=None, description="update: the new kernel waits for a restart")
+    mode: NodeMode | None = Field(default=None, description="mode: the mode the node agent is installed in anew")
 
     @model_serializer(mode="wrap")
     def _without_other_kinds(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -210,6 +220,51 @@ class NodesAnswer(BaseModel):
     key: str = Field(description="The line for an exit's authorized_keys")
 
 
+class AgentStatus(StrEnum):
+    """An exit's node agent in one word, for the panel. In this order of precedence."""
+
+    SILENT = "silent"          # no report yet, or none for a while
+    ERROR = "error"            # its last apply failed, or its state could not be compiled
+    OBSERVE = "observe"        # it says what it would change and changes nothing
+    APPLYING = "applying"      # it applies: a firewall change on trial, or the newest state not reported applied yet
+    SYNCED = "synced"          # it applies, and runs the newest state
+
+
+class ExitAgent(BaseModel):
+    """An exit's node agent: the mode recorded here, and what control knows of it."""
+
+    index: int = Field(ge=1, description="Number of the exit")
+    managed: bool = Field(default=False, description="Made by this service: its mode can be changed")
+    mode: NodeMode = Field(description="The mode it is installed in, as recorded")
+    status: AgentStatus = Field(description="It in one word")
+    version: str | None = Field(default=None, max_length=SHORT_VERSION_LENGTH, description="The version control compiled for it, short; None when none could be")
+    applied: str | None = Field(default=None, max_length=SHORT_VERSION_LENGTH, description="The version it last said it runs, short")
+    reported: Moment | None = Field(default=None, description="When it last reported; None before its first report")
+    error: str | None = Field(default=None, description="Why its last apply failed, or why its state could not be compiled")
+    handshake_age_seconds: float | None = Field(default=None, ge=0, description="Seconds since its link's latest handshake, as it last said")
+    received_bytes: int = Field(default=0, ge=0, description="Bytes its link received")
+    sent_bytes: int = Field(default=0, ge=0, description="Bytes its link sent")
+    load: float | None = Field(default=None, ge=0, description="The server's load over one minute; None before a report")
+    stats_answers: bool | None = Field(default=None, description="Its stats service answered; None before it asked")
+    pending: list[str] = Field(default_factory=list, description="What the last state asks to change, in short words")
+    trial: bool = Field(default=False, description="A firewall change is on trial: it is put back unless control still reaches the exit's SSH")
+
+
+class AgentsAnswer(BaseModel):
+    """Every exit's node agent, for the panel."""
+
+    ok: bool = Field(default=True, description="Always true")
+    agents: dict[str, ExitAgent] = Field(description="By the number of the exit")
+    control: str | None = Field(default=None, description="Why control could not be asked: then nothing but the records is known")
+
+
+class Moded(BaseModel):
+    """The mode of an exit's node agent: one recorded with no agent to change, or the job that installs it anew has begun."""
+
+    ok: bool = Field(default=True, description="Always true: a refusal has another shape")
+    started: bool = Field(description="A job installs the agent in the new mode; false: it runs in that mode already")
+
+
 # ── requests ─────────────────────────────────────────────────────────────────
 
 class AddRequest(BaseModel):
@@ -224,6 +279,12 @@ class AddRequest(BaseModel):
 class UpdateRequest(BaseModel):
     index: ExitIndex = Field(description="Number of the exit")
     reboot: bool = Field(default=False, description="Restart the server after the update")
+    name: str = Field(default="", description="Name of the exit, for the job's record")
+
+
+class ModeRequest(BaseModel):
+    index: ExitIndex = Field(description="Number of the exit")
+    mode: NodeMode = Field(description="The mode its node agent is to run in")
     name: str = Field(default="", description="Name of the exit, for the job's record")
 
 

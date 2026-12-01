@@ -5,12 +5,14 @@ import { countryName } from "@/lib/countries";
 import { ago, fmtBps, hostOf, num } from "@/lib/format";
 import { ExitState, type Exit, type PanelState, type ServerFacts, type Speed } from "@/lib/types";
 import { exitsOf, nowOf, usersOf } from "@/store/core";
-import { exitCountry, exitItems, openShares, sharesOf, useExits } from "@/store/exits";
+import { exitAgent, exitCountry, exitItems, openAgent, openShares, sharesOf, useExits } from "@/store/exits";
 import { Dot, DotKind, IconButton } from "@/ui/controls";
 import { IconName } from "@/ui/Icon";
 import { menuButton } from "@/ui/menu";
 
-const COLUMNS = ["Сервер", "Статус", "Адрес", "Доля", "Пользователи", "Трафик", "Связь"] as const;
+import { isBad, STATUS_DOT, STATUS_TEXT } from "./agent";
+
+const COLUMNS = ["Сервер", "Статус", "Агент", "Адрес", "Доля", "Пользователи", "Трафик", "Связь"] as const;
 const NUMERIC_COLUMNS: ReadonlySet<string> = new Set(["Доля", "Пользователи"]);
 
 const traffic = (speed: Speed): string => "↓ " + fmtBps(speed.down_bps) + "  ↑ " + fmtBps(speed.up_bps);
@@ -48,6 +50,7 @@ function EntryRow({ state }: { state: PanelState }) {
           bad={state.stale ? "нет связи" : "туннель не поднят"}
         />
       </td>
+      <td className="muted">—</td>
       <td className="ink2">{entry.listen_port ? "порт " + entry.listen_port : "—"}</td>
       <td className="num muted">—</td>
       <td className="num">{usersOf(state).users}</td>
@@ -78,6 +81,29 @@ function ExitCountry({ index }: { index: number }) {
   );
 }
 
+/** The exit's node agent in a word, its version and its last report; it opens the agent's form. */
+function AgentCell({ exit, now }: { exit: Exit; now: number }) {
+  const agent = useExits(state => exitAgent(state.agents, exit.index));
+  if (!agent || (!agent.managed && !agent.reported)) return <td className="muted">—</td>;
+  return (
+    <td>
+      <button
+        type="button"
+        className={"agent-cell st" + (isBad(agent.status) ? " crit" : "")}
+        data-k={"a:" + exit.index}
+        onClick={() => openAgent(exit.index)}
+      >
+        <Dot kind={STATUS_DOT[agent.status]} />
+        {STATUS_TEXT[agent.status]}
+      </button>
+      <small>
+        <span className="mono">{agent.applied ?? agent.version ?? "—"}</span>
+        {" · " + ago(agent.reported, now)}
+      </small>
+    </td>
+  );
+}
+
 function ExitRow({ exit, percent, alone, now }: ExitRowProps) {
   const up = exit.state === ExitState.Up;
   return (
@@ -96,6 +122,7 @@ function ExitRow({ exit, percent, alone, now }: ExitRowProps) {
       <td>
         <Health ok={up} good="работает" bad="недоступен" />
       </td>
+      <AgentCell exit={exit} now={now} />
       <td className="mono ink2">{hostOf(exit.endpoint)}</td>
       <td className="num">
         {alone ? (
