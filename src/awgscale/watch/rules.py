@@ -13,6 +13,15 @@ CHAIN = "CASCADE"
 SCOPED_CHAIN = "CASCADE-SCOPED"      # the rules for some groups (watch/scoped.py): loaded by itself, never flushed here
 DIRECT_CHAIN = "CASCADE-DIRECT"      # sent directly by such a rule: a mark of its own, kept with the connection
 NAT_CHAIN = "CASCADE-NAT"
+EDGE_CHAIN = "CASCADE-EDGE"          # mangle: a user's connection that came in on an exit link keeps that link (connmark)
+EDGE_BACK_CHAIN = "CASCADE-EDGE-BACK"        # mangle: its replies take the link's mark, so they are routed back into it
+EDGE_FORWARD_CHAIN = "CASCADE-EDGE-FWD"      # filter: what such a connection may reach through this server
+EDGE_INPUT_CHAIN = "CASCADE-EDGE-IN"         # filter: what of this server such a connection may reach
+LINK_IFACES = "awgk+"        # every link to an exit, as the links service names them
+DNS_PORT = 53
+APP_API_PORT = 8088
+# what a user of an edge reaches on this server's tunnel address, as a user of its own tunnel does: DNS, the app API
+EDGE_LOCAL_SERVICES = (("udp", DNS_PORT), ("tcp", DNS_PORT), ("tcp", APP_API_PORT))
 PEER_CHAIN = "CASCADE-PEERS"
 TUNNEL_MSS = 1240            # exit tunnels have MTU 1280
 BLACKHOLE_METRIC = "1000"
@@ -24,6 +33,8 @@ class Mark(IntEnum):
     EXIT_BASE = 0x100        # exit N → fwmark 0x100+N
     FALLBACK = 0x1FF         # clients not pinned yet + local DNS
     DIRECT = 0x200           # sent directly by a rule for some groups: no table of its own, the main one
+    EDGE_BASE = 0x300        # a user's connection that came in on exit N's link (an edge) → connmark 0x300+N
+    EDGE_MASK = 0xF00        # every edge mark: 0x300/0xf00 (indexes up to 99 stay inside it)
 
 
 class Table(IntEnum):
@@ -33,6 +44,7 @@ class Table(IntEnum):
 
 
 class Priority(IntEnum):
+    EDGE = 8000              # fwmark <edge mark> to <client subnet> (replies back into the link)
     FROM_EXIT = 9000         # from <exit tunnel ip>  (health probes)
     DNS = 9500               # local DNS upstreams
     SERVICE_INSIDE = 9590    # traffic inside a service subnet stays
@@ -49,7 +61,12 @@ def table_of(index: int) -> str:
     return str(Table.EXIT_BASE + index)
 
 
+def edge_mark_of(index: int) -> str:
+    return "0x%x" % (Mark.EDGE_BASE + index)
+
+
 FALLBACK_MARK = "0x%x" % Mark.FALLBACK
+EDGE_MARKS = "0x%x/0x%x" % (Mark.EDGE_BASE, Mark.EDGE_MASK)
 DIRECT_MARK = "0x%x" % Mark.DIRECT
 FALLBACK_TABLE = str(int(Table.FALLBACK))
 SERVICE_TABLE = str(int(Table.SERVICE))
@@ -119,6 +136,41 @@ def mangle_rules(conf: CascadeConf) -> str:
     lines.append(f"-A {CHAIN}-MARK -j CONNMARK --save-mark")
     lines.append(f"-A {DIRECT_CHAIN} -j MARK --set-mark {DIRECT_MARK}")
     lines.append(f"-A {DIRECT_CHAIN} -j CONNMARK --save-mark")
+    lines.append("COMMIT")
+    return "\n".join(lines) + "\n"
+
+
+def edge_rules(conf: CascadeConf) -> str:
+    """What an exit link may bring in. The link of an edge (an exit that takes the same users, `:edge` in
+    cascade.conf) brings its users' home traffic, DNS and app API with their own tunnel address, not
+    masqueraded; any other link never may. One restore of mangle and filter.
+      from the subnet, in on edge N    → connmark 0x300+N (the connection only: the packet itself stays
+                                         unmarked, so it leaves through the WAN or is answered here)
+      from the subnet, in on any other → dropped, before routing: a plain exit cannot speak as a user
+      link
+      from the subnet, in on the users' → an edge's connection that moved home: kept direct (DIRECT_MARK),
+      own interface, edge-marked        so its replies stop going into the link
+      a reply of an edge's connection  → the connmark restored to the packet mark: the rule of that mark
+                                         routes it back into link N, not to the users' own interface
+      to this server                   → DNS and the app API on its tunnel address only
+      forwarded                        → its replies; never to a private address; everything else (the WAN)
+    These packets never reach CASCADE (hooked on the users' own interface only): no exit, no lists."""
+    lines = ["*mangle", f":{EDGE_CHAIN} - [0:0]", f":{EDGE_BACK_CHAIN} - [0:0]", f"-F {EDGE_CHAIN}", f"-F {EDGE_BACK_CHAIN}"]
+    lines.append(f"-A {EDGE_CHAIN} -i {conf.client_if} -m connmark --mark {EDGE_MARKS} -j CONNMARK --set-mark {DIRECT_MARK}")
+    for e in conf.exits:
+        if e.edge:
+            lines.append(f"-A {EDGE_CHAIN} -i {e.iface} -m conntrack --ctdir ORIGINAL -j CONNMARK --set-mark {edge_mark_of(e.index)}")
+            lines.append(f"-A {EDGE_CHAIN} -i {e.iface} -j RETURN")
+        else:
+            lines.append(f"-A {EDGE_CHAIN} -i {e.iface} -j DROP")
+    lines.append(f"-A {EDGE_CHAIN} -i {LINK_IFACES} -j DROP")      # a link the settings do not name (yet, or any more)
+    lines.append(f"-A {EDGE_BACK_CHAIN} -m conntrack --ctdir REPLY -m connmark --mark {EDGE_MARKS} -j CONNMARK --restore-mark")
+    lines += ["COMMIT", "*filter", f":{EDGE_INPUT_CHAIN} - [0:0]", f":{EDGE_FORWARD_CHAIN} - [0:0]", f"-F {EDGE_INPUT_CHAIN}", f"-F {EDGE_FORWARD_CHAIN}"]
+    for protocol, port in EDGE_LOCAL_SERVICES:
+        lines.append(f"-A {EDGE_INPUT_CHAIN} -d {conf.client_subnet} -p {protocol} -m {protocol} --dport {port} -j ACCEPT")
+    lines.append(f"-A {EDGE_FORWARD_CHAIN} -m conntrack --ctdir REPLY -j ACCEPT")
+    lines += [f"-A {EDGE_FORWARD_CHAIN} -d {net} -j DROP" for net in PRIVATE_NETS]
+    lines.append(f"-A {EDGE_FORWARD_CHAIN} -j ACCEPT")
     lines.append("COMMIT")
     return "\n".join(lines) + "\n"
 

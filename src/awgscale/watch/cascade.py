@@ -20,8 +20,9 @@ from .health import FAILS_TO_DOWN, OKS_TO_UP, ExitState, Health
 from .lists import NET_OR_IP_RE, NET_RE
 from .places import Places, flock, read_text, write_text
 from .rules import (
-    BLACKHOLE_METRIC, CHAIN, EXIT_METRIC, FALLBACK_MARK, FALLBACK_TABLE, NAT_CHAIN, SERVICE_TABLE,
-    WHOLE_SET, Priority, exit_set, ip_key, mangle_rules, mark_of, nat_rules, pins_wanted, table_of, whole_wanted,
+    BLACKHOLE_METRIC, CHAIN, EDGE_BACK_CHAIN, EDGE_CHAIN, EDGE_FORWARD_CHAIN, EDGE_INPUT_CHAIN, EDGE_MARKS, EXIT_METRIC,
+    FALLBACK_MARK, FALLBACK_TABLE, NAT_CHAIN, SERVICE_TABLE, WHOLE_SET, Priority, edge_mark_of, edge_rules, exit_set,
+    ip_key, mangle_rules, mark_of, nat_rules, pins_wanted, table_of, whole_wanted,
 )
 from .scoped import Scoped
 from .spaces import Spaces
@@ -249,6 +250,9 @@ class Cascade:
             tools.must(["iptables-restore", "--noflush"], nat_rules(conf))
             if not tools.ok(["iptables", "-t", "nat", "-C", "POSTROUTING", "-j", NAT_CHAIN]):
                 tools.must(["iptables", "-t", "nat", "-I", "POSTROUTING", "1", "-j", NAT_CHAIN])
+            # The users of an edge: never fatal — their packets find no rule and are dropped, this server's own users go on.
+            if not self.__apply_edges(conf):
+                log.info("WARN: the rules for the users of edges were not applied")
             log.info("rules applied (%s exit(s), client subnet %s, mode %s)", len(conf.exits), conf.client_subnet, conf.mode.value)
 
             # Device spaces: deliberately last and never fatal — an extra, not a safety rule.
@@ -259,6 +263,38 @@ class Cascade:
                 log.info("WARN: rules for groups were not loaded")
         self.__stats.applied = utc_now()
         return conf.mode
+
+    def __apply_edges(self, conf: CascadeConf) -> bool:
+        """The users of an edge, who come in on its link (rules.edge_rules): the routes back, their chains, then
+        the jumps to them. → False when something was not put in (the rest is tried all the same)"""
+        tools = self.__tools
+        good = True
+        for e in conf.exits:
+            # the replies go back into the link they came from, by the exit's own table; its blackhole underneath is
+            # right for them too: never to the users' own interface, which owns the subnet. An exit only has none.
+            selector = ["fwmark", edge_mark_of(e.index), "to", conf.client_subnet, "table", table_of(e.index)]
+            tools.sh(["ip", "rule", "del", *selector])
+            if e.edge:
+                good = tools.ok(["ip", "rule", "add", *selector, "priority", str(Priority.EDGE + e.index)]) and good
+        if not tools.ok(["iptables-restore", "--noflush"], edge_rules(conf)):
+            return False
+        # by the connection's mark, not by address: a reply from the internet still has this server's own address
+        # as its destination in mangle PREROUTING (the masquerade is undone after it, in nat)
+        edge_connections = ["-m", "connmark", "--mark", EDGE_MARKS]
+        hooks = (
+            ("PREROUTING", ["-s", conf.client_subnet, "-j", EDGE_CHAIN]),
+            ("PREROUTING", [*edge_connections, "-j", EDGE_BACK_CHAIN]),
+            ("OUTPUT", [*edge_connections, "-j", EDGE_BACK_CHAIN]),       # answered here: DNS, the app API
+        )
+        for chain, spec in hooks:
+            if not tools.ok(["iptables", "-t", "mangle", "-C", chain, *spec]):
+                good = tools.ok(["iptables", "-t", "mangle", "-A", chain, *spec]) and good
+        # at the top of INPUT and FORWARD: whatever the policy and the rules below say (ufw's, the users' tunnel's)
+        for chain, target in (("INPUT", EDGE_INPUT_CHAIN), ("FORWARD", EDGE_FORWARD_CHAIN)):
+            spec = [*edge_connections, "-j", target]
+            if not tools.ok(["iptables", "-C", chain, *spec]):
+                good = tools.ok(["iptables", "-I", chain, "1", *spec]) and good
+        return good
 
     def __apply_single(self, conf: CascadeConf) -> RouteMode:
         """A single server: no country list, no exits, no marks. The chains are still there (the

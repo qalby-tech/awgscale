@@ -7,11 +7,16 @@
 :POSTROUTING ACCEPT 
 :CASCADE - 
 :CASCADE-DIRECT - 
+:CASCADE-EDGE - 
+:CASCADE-EDGE-BACK - 
 :CASCADE-MARK - 
 :CASCADE-MSS - 
 :CASCADE-SCOPED - 
 -A PREROUTING -s 172.16.17.0/24 -i awg0 -j CASCADE
+-A PREROUTING -s 172.16.17.0/24 -j CASCADE-EDGE
+-A PREROUTING -m connmark --mark 0x300/0xf00 -j CASCADE-EDGE-BACK
 -A FORWARD -j CASCADE-MSS
+-A OUTPUT -m connmark --mark 0x300/0xf00 -j CASCADE-EDGE-BACK
 -A CASCADE -d 172.16.17.0/24 -j RETURN
 -A CASCADE -d 10.0.0.0/8 -j DROP
 -A CASCADE -d 172.16.0.0/12 -j DROP
@@ -29,6 +34,11 @@
 -A CASCADE -p udp -m udp ! --dport 443 -m set ! --match-set ru dst -g CASCADE-MARK
 -A CASCADE-DIRECT -j MARK --set-xmark 0x200/0xffffffff
 -A CASCADE-DIRECT -j CONNMARK --save-mark --nfmask 0xffffffff --ctmask 0xffffffff
+-A CASCADE-EDGE -i awg0 -m connmark --mark 0x300/0xf00 -j CONNMARK --set-xmark 0x200/0xffffffff
+-A CASCADE-EDGE -i awgk1 -j DROP
+-A CASCADE-EDGE -i awgk2 -j DROP
+-A CASCADE-EDGE -i awgk+ -j DROP
+-A CASCADE-EDGE-BACK -m conntrack --ctdir REPLY -m connmark --mark 0x300/0xf00 -j CONNMARK --restore-mark --nfmask 0xffffffff --ctmask 0xffffffff
 -A CASCADE-MARK -j MARK --set-xmark 0x1ff/0xffffffff
 -A CASCADE-MARK -m set --match-set cx_1 src -j MARK --set-xmark 0x101/0xffffffff
 -A CASCADE-MARK -m set --match-set cx_3 src -j MARK --set-xmark 0x103/0xffffffff
@@ -42,9 +52,23 @@ COMMIT
 :INPUT ACCEPT 
 :FORWARD ACCEPT 
 :OUTPUT ACCEPT 
+:CASCADE-EDGE-FWD - 
+:CASCADE-EDGE-IN - 
 :CASCADE-PEERS - 
+-A INPUT -m connmark --mark 0x300/0xf00 -j CASCADE-EDGE-IN
 -A FORWARD -i awg0 -o awg0 -j CASCADE-PEERS
+-A FORWARD -m connmark --mark 0x300/0xf00 -j CASCADE-EDGE-FWD
 -A FORWARD -i awg0 -o awg0 -j DROP
+-A CASCADE-EDGE-FWD -m conntrack --ctdir REPLY -j ACCEPT
+-A CASCADE-EDGE-FWD -d 10.0.0.0/8 -j DROP
+-A CASCADE-EDGE-FWD -d 172.16.0.0/12 -j DROP
+-A CASCADE-EDGE-FWD -d 192.168.0.0/16 -j DROP
+-A CASCADE-EDGE-FWD -d 100.64.0.0/10 -j DROP
+-A CASCADE-EDGE-FWD -d 169.254.0.0/16 -j DROP
+-A CASCADE-EDGE-FWD -j ACCEPT
+-A CASCADE-EDGE-IN -d 172.16.17.0/24 -p udp -m udp --dport 53 -j ACCEPT
+-A CASCADE-EDGE-IN -d 172.16.17.0/24 -p tcp -m tcp --dport 53 -j ACCEPT
+-A CASCADE-EDGE-IN -d 172.16.17.0/24 -p tcp -m tcp --dport 8088 -j ACCEPT
 -A CASCADE-PEERS -m set --match-set sp_ab12 src -m set --match-set sp_ab12 dst -j ACCEPT
 -A CASCADE-PEERS -m set --match-set sp_cd34 src -m set --match-set sp_cd34 dst -j ACCEPT
 COMMIT

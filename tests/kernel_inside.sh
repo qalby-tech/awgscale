@@ -10,14 +10,23 @@ D=/root/awg/cascade
 mkdir -p "$D" /run/cascade /usr/local/bin
 
 links() {
-    if [ "$WHO" = scoped-packets ]; then        # the users' side is a veth here: packets are sent into it from its other end
+    if [ "$WHO" = scoped-packets ] || [ "$WHO" = edge-packets ]; then        # the users' side is a veth here: packets are sent into it from its other end
         ip link add awg0 type veth peer name c0; ip link set c0 up
     else
         ip link add awg0 type dummy
     fi
     ip addr add 172.16.17.1/24 dev awg0; ip link set awg0 up
-    ip link add awgk1 type dummy; ip addr add 10.77.1.2/32 dev awgk1;  ip link set awgk1 up
-    ip link add awgk2 type dummy; ip addr add 10.77.2.2/32 dev awgk2;  ip link set awgk2 up
+    if [ "$WHO" = edge-packets ]; then          # the links and the WAN are veths here: an edge, a plain exit and the internet at their other ends
+        ip link add awgk1 type veth peer name k1; ip link set k1 up
+        ip link add awgk2 type veth peer name k2; ip link set k2 up
+        ip link add eth0 type veth peer name w0; ip link set w0 up
+        ip addr add 192.0.2.1/24 dev eth0; ip link set eth0 up; ip route add default via 192.0.2.254 dev eth0
+        ip neigh replace 192.0.2.254 lladdr "$(cat /sys/class/net/w0/address)" dev eth0 nud permanent
+    else
+        ip link add awgk1 type dummy; ip link add awgk2 type dummy
+    fi
+    ip addr add 10.77.1.2/32 dev awgk1;  ip link set awgk1 up
+    ip addr add 10.77.2.2/32 dev awgk2;  ip link set awgk2 up
     # the installer's rule that isolates the users from each other
     iptables -A FORWARD -i awg0 -o awg0 -j DROP
 }
@@ -271,6 +280,27 @@ PY
         sleep 0.3
         echo "KEPT $(mark 172.16.17.2 198.51.100.5 40021)"
         echo "AFTER-MOVE $(mark 172.16.17.2 198.51.100.5 40022)" ;;
+    # a user of an edge: in on the link with their own tunnel address, to the internet and to this server's DNS and API
+    edge-packets)
+        sed -i 's|^    "1:awgk1:10.77.1.2:exit1-nl:2"$|    "1:awgk1:10.77.1.2:exit1-nl:2:edge"|' "$D/cascade.conf"      # exit 1 is an edge, exit 3 an exit only
+        iptables -P FORWARD DROP                                       # Docker's policy on the server
+        iptables -A FORWARD -i awg0 -j ACCEPT                          # the users' tunnel's own rule (its PostUp)
+        iptables -A FORWARD -o awg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT      # ufw's, for the answers to them
+        iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE           # the users' tunnel's own NAT (its PostUp)
+        via_service
+        ip link set lo up
+        ip neigh replace 172.16.17.5 lladdr "$(cat /sys/class/net/k1/address)" dev awgk1 nud permanent
+        ip neigh replace 172.16.17.5 lladdr "$(cat /sys/class/net/k2/address)" dev awgk2 nud permanent
+        ip neigh replace 172.16.17.5 lladdr "$(cat /sys/class/net/c0/address)" dev awg0 nud permanent
+        iptables -t mangle -A POSTROUTING -o awg0 -d 172.16.17.5 -p udp --sport 3478 -m comment --comment to-awg0
+        iptables -t mangle -A POSTROUTING -o awg0 -d 172.16.17.3 -m comment --comment to-other
+        python3 -S /src/tests/kernel_edge_packets.py
+        echo "CONNMARK $(conntrack -L -p udp --orig-port-src 40100 2>/dev/null | grep -o 'mark=[0-9]*' | head -1)"
+        echo "HOME-CONNMARK $(conntrack -L -p udp --orig-port-src 40400 2>/dev/null | grep -o 'mark=[0-9]*' | head -1)"
+        echo "PLAIN-DROPPED $(iptables -t mangle -L CASCADE-EDGE -v -x -n | awk '$3 == "DROP" && $6 == "awgk2" { print $1 }')"
+        echo "TO-AWG0 $(iptables -t mangle -L POSTROUTING -v -x -n | awk '/to-awg0/ { print $1 }')"
+        echo "TO-OTHER-USER $(iptables -t mangle -L POSTROUTING -v -x -n | awk '/to-other/ { print $1 }') dropped=$(iptables -L CASCADE-EDGE-FWD -v -x -n | awk '$3 == "DROP" && $9 == "172.16.0.0/12" { print $1 }')"
+        dump ;;
     service-twice) via_service; dump > /tmp/one; $WATCH 'from awgscale.watch.cascade import Cascade; server = Cascade(); server.apply(); server.tick(probe=False)' >/dev/null; dump > /tmp/two
              diff /tmp/one /tmp/two && echo SAME ;;
 esac

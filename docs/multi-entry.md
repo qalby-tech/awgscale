@@ -128,9 +128,17 @@ the stock-client name of the edges is `eu.<domain>`.
 ### What the home entry does for an edge
 
 * Packets that come in on `awgkN` from `172.16.17.0/24` are marked by their connection (connmark
-  `0x2NN`); the replies are routed back into `awgkN` by that mark, not to the local `awg0` that owns
+  `0x300+N`; `0x200` is the groups' "direct" mark); the replies get it as their packet mark and are
+  routed back into `awgkN` by it (`ip rule fwmark 0x300+N to 172.16.17.0/24 lookup 200+N`, the exit's
+  own table: its blackhole holds them while the link is gone), not to the local `awg0` that owns
   the subnet. Home traffic from an edge leaves through the entry's WAN (masqueraded, as now), DNS
-  and the app API answer as for a local user. `rp_filter` is loose already (2).
+  and the app API answer as for a local user. `rp_filter` is loose already (2). The watch service
+  puts this in only for the exits marked as edges (`role: "edge"` in the cascade settings, `:edge` as
+  the sixth field of the exit in `cascade.conf`; chains `CASCADE-EDGE`, `CASCADE-EDGE-BACK`,
+  `CASCADE-EDGE-IN`, `CASCADE-EDGE-FWD`); a packet from `172.16.17.0/24` on any other link is dropped
+  in mangle before routing, so a plain exit cannot speak as a user. A connection that moved from an
+  edge home (to `awg0`) gets the "direct" mark, so its replies stop going into the link. These
+  packets never reach `CASCADE` (hooked on `awg0` only).
 * The link's peer on the edge side gets `AllowedIPs = 0.0.0.0/0` with `Table = off`: the edge sends
   only what its rules mark into the link.
 

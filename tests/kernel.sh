@@ -16,7 +16,9 @@ OUT=$(mktemp -d)
 IMAGE=${KERNEL_TEST_IMAGE:-vpn-watch:test}
 docker build -q -f "$HERE/docker/Dockerfile" --build-arg APT="iptables ipset iproute2 conntrack iputils-ping" -t "$IMAGE" "$HERE" >/dev/null
 # the very privileges of the service in compose.yml: nothing but these two capabilities, a read-only root
+# (the sysctls: forwarding and loose reverse-path filtering as on the server; port 53 for the edge scenario's stand-in DNS)
 inside() { docker run --rm --network none --read-only --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --security-opt no-new-privileges:true \
+    --sysctl net.ipv4.ip_forward=1 --sysctl net.ipv4.conf.all.rp_filter=2 --sysctl net.ipv4.conf.default.rp_filter=2 --sysctl net.ipv4.ip_unprivileged_port_start=0 \
     --tmpfs /root/awg/cascade:exec --tmpfs /run/cascade --tmpfs /usr/local/bin:exec --tmpfs /tmp -e MODE="${2:-}" -v "$HERE:/src:ro" "$IMAGE" bash /src/tests/kernel_inside.sh "$1"; }
 pass=0; fail=0
 ok() { if [ "$1" = 0 ]; then pass=$((pass + 1)); echo "ok   $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
@@ -116,6 +118,22 @@ grep -q '^MEMBER-DIRECT mark=0x200$' "$p" && grep -qE '^MEMBER-EXIT mark=0x10[13
 grep -qE '^OTHER-GLOBAL-EXIT mark=0x10[13]$' "$p" && grep -q '^OTHER-UNLISTED mark=0x0$' "$p"; ok $? "пакеты: остальные — по правилам для всех ($(grep '^OTHER' "$p" | tr '\n' ' '))"
 grep -qE '^SECOND-GROUP-EXIT-ONLY mark=0x10[13] mark=0x10[13]$' "$p"; ok $? "пакеты: другая группа того же правила — за границу, а «напрямую» первой группы её не касается"
 grep -q '^KEPT mark=0x200$' "$p" && grep -qE '^AFTER-MOVE mark=0x10[13]$' "$p"; ok $? "пакеты: ушёл из группы — открытое соединение осталось «напрямую», новое — как у всех ($(grep '^KEPT\|^AFTER' "$p" | tr '\n' ' '))"
+
+# a user of an edge: their packets come in on the exit link with their own tunnel address (not masqueraded)
+inside edge-packets > "$OUT/edge"
+e="$OUT/edge"
+# (UDP to a foreign address, not 443: a user of this server's own tunnel would be sent through an exit by CASCADE)
+grep -q '^OUT src=192.0.2.1 dst=198.51.100.20$' "$e"; ok $? "пограничный: пакет пользователя со связи ушёл в WAN под адресом сервера, не в выход ($(grep '^OUT' "$e"))"
+grep -q '^BACK iface=k1 src=198.51.100.20 dst=172.16.17.5 dport=40100$' "$e" && grep -q '^TO-AWG0 0$' "$e"; ok $? "пограничный: ответ вернулся в ту же связь, не в awg0 ($(grep '^BACK\|^TO-AWG0' "$e" | tr '\n' ' '))"
+grep -q '^CONNMARK mark=769$' "$e"; ok $? "пограничный: соединение помечено связью, 0x301 ($(grep '^CONNMARK' "$e"))"
+grep -q '^DNS-BACK iface=k1 src=172.16.17.1 dst=172.16.17.5 dport=40053$' "$e"; ok $? "пограничный: DNS 172.16.17.1:53 ответил в связь ($(grep '^DNS-BACK' "$e"))"
+grep -q '^API-BACK iface=k1 src=172.16.17.1 dst=172.16.17.5 flags=0x12$' "$e"; ok $? "пограничный: API приложения (8088) ответил в связь ($(grep '^API-BACK' "$e"))"
+grep -q '^TO-OTHER-USER 0 dropped=1$' "$e"; ok $? "пограничный: к другому пользователю туннеля (частный адрес) не пропущен ($(grep '^TO-OTHER-USER' "$e"))"
+grep -q '^8001:	from all to 172.16.17.0/24 fwmark 0x301 lookup 201$' "$e" && ! grep -q 'fwmark 0x303' "$e"; ok $? "пограничный: правило ответов только для связи пограничного сервера, у простого выхода его нет"
+grep -q '^PLAIN-OUT none$' "$e" && grep -q '^PLAIN-DNS-ASKED none$' "$e" && grep -q '^PLAIN-DNS-BACK none$' "$e" && grep -q '^PLAIN-API-BACK none$' "$e" && grep -q '^PLAIN-DROPPED 3$' "$e"
+ok $? "простой выход: пакеты с адресом пользователя со связи отброшены — ни WAN, ни DNS, ни API ($(grep '^PLAIN' "$e" | tr '\n' ' '))"
+grep -q '^HOME-OUT src=192.0.2.1$' "$e" && grep -q '^HOME-BACK iface=c0 dst=172.16.17.5 dport=40400$' "$e" && grep -q '^HOME-STRAY none$' "$e" && grep -q '^HOME-CONNMARK mark=512$' "$e"
+ok $? "соединение с пограничного перешло домой (awg0): метка сменилась на «напрямую», ответы идут в awg0, не в связь ($(grep '^HOME' "$e" | tr '\n' ' '))"
 
 echo
 echo "$pass of $((pass + fail)) checks passed"

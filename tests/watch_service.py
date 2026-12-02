@@ -251,9 +251,15 @@ def t_apply(box, golden):
     ok("REFUSED" in out and not [c for c in changes(box.calls()) if c.startswith(("iptables", "ip rule", "ip route"))],
        "пустой список российских сетей: отказ до любых правил (иначе за границу ушло бы всё)", [out, err[-300:], changes(box.calls())])
 
-    box.world(dict(files, **{"spaces.sets": f"sp_ab12 172.16.17.2,{KEY(2)}\n"}), {}, {"links": ["awgk1", "awgk2"], "sets": {"ru": ["x"]}, "peers": peers(2), "restore_fails": "*filter"})
+    box.world(dict(files, **{"spaces.sets": f"sp_ab12 172.16.17.2,{KEY(2)}\n"}), {}, {"links": ["awgk1", "awgk2"], "sets": {"ru": ["x"]}, "peers": peers(2), "restore_fails": ":CASCADE-PEERS"})
     rc, out, err = box.py("print(server.apply())")
     ok(rc == 0 and out.strip() == "list" and box.get("peers.sig", box.run) is None, "пространства не загрузились — apply всё равно удался (правила безопасности на месте), отметка не поставлена", [rc, out, err[-300:]])
+
+    box.world(files, {}, {"links": ["awgk1", "awgk2"], "sets": {"ru": ["x"]}, "peers": peers(2), "restore_fails": ":CASCADE-EDGE"})
+    rc, out, err = box.py("print(server.apply())")
+    ch = changes(box.calls())
+    ok(rc == 0 and out.strip() == "list" and not [c for c in ch if "-j CASCADE-EDGE" in c] and any(c.startswith("iptables-restore --noflush\n*nat") for c in ch),
+       "правила для пользователей пограничных серверов не загрузились — apply удался, переходов в их цепочки нет", [rc, out, err[-300:]])
 
 
 def tick_world(rnd):

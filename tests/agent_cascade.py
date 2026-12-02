@@ -35,6 +35,7 @@ from awgscale.agent.ports import Outcome  # noqa: E402
 from awgscale.agent.protocol import Caller  # noqa: E402
 from awgscale.agent.shares import shares_percent, shares_with  # noqa: E402
 from awgscale.agent.shell import CascadeSet  # noqa: E402
+from awgscale.watch.conf import ExitSpec, conf_read  # noqa: E402
 
 LOOP = asyncio.new_event_loop()
 PASS = FAIL = 0
@@ -363,12 +364,51 @@ def t_exit_countries():
        "у выхода с новым номером сохранённой страны нет — она не переносится с другого", world.stored["exits"])
 
 
+def t_exit_role():
+    """An exit's role (exit | edge): in the document only for an edge, in cascade.conf as a sixth field only for an
+    edge, read by the watch service; cascade-set takes it, compiles it and has the rules applied."""
+    print("\n— роль выхода: exit | edge")
+    doc = checked(conf.parse(SEED).wire()).wire()
+
+    def with_role(role):
+        return dict(doc, exits=[dict(doc["exits"][0], role=role), *doc["exits"][1:]])
+
+    refused = {repr(role): said(checked, with_role(role)) for role in ("", "Edge", "entry", 1, True, None, ["edge"])}
+    ok(all(result[0] == "refused" and "роль" in result[1] for result in refused.values()), "роль — только exit или edge", refused)
+    edge = checked(with_role("edge"))
+    ok(edge.wire()["exits"][0]["role"] == "edge" and "role" not in checked(with_role("exit")).wire()["exits"][0] and checked(with_role("exit")).wire() == doc,
+       "в документе роль только у пограничного; «exit» — тот же документ, что без роли", edge.wire()["exits"][0])
+    text = conf.text_of(edge)
+    lines = [line for line in text.splitlines() if line.startswith('    "')]
+    ok(lines[0].endswith(':edge"') and not lines[1].endswith(':edge"') and conf.text_of(checked(with_role("exit"))) == conf.text_of(checked(doc)),
+       "в файле «:edge» шестым полем только у пограничного; файл без пограничных — байт в байт прежний", lines)
+    ok(conf.parse(text).wire() == edge.wire(), "файл с пограничным читается обратно в тот же документ")
+    with tempfile.TemporaryDirectory() as folder:
+        written = Path(folder, "cascade.conf")
+        written.write_text(text)
+        specs = [ExitSpec.parse(item) for item in conf_read(written)["EXITS"]]
+    ok([spec.edge for spec in specs] == [True] + [False] * (len(specs) - 1), "сторож видит роль: пограничный — первый, остальные — выходы", [spec.role for spec in specs])
+
+    world = World("exit-role")
+    path = NewPath(world)
+    service = CascadeService(path.stored, path.watch, Path(world.conf), Path(world.lock))
+    handled = Handled(service.replace, Journal(None, path.writer))
+    world.asked.clear()
+    document = dict(world.stored, exits=[dict(world.stored["exits"][0], role="edge"), *world.stored["exits"][1:]])
+    reply = LOOP.run_until_complete(handled(CascadeSet(payload=b64(document)), Caller.SYSTEM, None))
+    with open(world.conf) as fh:
+        compiled = fh.read()
+    ok(reply.get("ok") and world.stored["exits"][0].get("role") == "edge" and ':edge"' in compiled and world.asked == ["health", "apply"] and not reply.get("countries_only"),
+       "cascade-set с ролью: сохранена, в файле, правила применены заново", [reply, world.stored["exits"][0], world.asked])
+
+
 def main():
     t_shares()
     t_documents()
     t_command()
     t_country()
     t_exit_countries()
+    t_exit_role()
     if WRITE:
         with open(GOLDEN_FILE, "w") as fh:
             json.dump(GOLDEN, fh, ensure_ascii=False, indent=1, sort_keys=True)

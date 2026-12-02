@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Sequence
 
 from ..files import read_text, write_file
+from awgscale.core.nodes import ExitRole
 from awgscale.watch.conf import DEFAULT_HOME_COUNTRY
 
 from .models import DEFAULT_WEIGHT, CascadeSettings, ExitSetting, checked
@@ -39,6 +40,7 @@ SCALAR_RE = re.compile(
 )
 EXIT_FIELDS_WITH_NAME = 4
 EXIT_FIELDS_WITH_WEIGHT = 5
+EXIT_FIELDS_WITH_ROLE = 6
 PREVIOUS_SUFFIX = ".prev"
 
 
@@ -53,11 +55,18 @@ def _array_items(body: str) -> list[str]:
 
 
 def _exit(text: str) -> ExitSetting:
-    """ "index:interface:tunnel address:display name:weight" """
+    """ "index:interface:tunnel address:display name:weight", then ":edge" for an edge """
     parts = text.split(":")
     name = parts[3] if len(parts) >= EXIT_FIELDS_WITH_NAME else ""
     weight = int(parts[4]) if len(parts) >= EXIT_FIELDS_WITH_WEIGHT and parts[4] else DEFAULT_WEIGHT
-    return ExitSetting(index=int(parts[0]), iface=parts[1], tip=parts[2], name=name, weight=weight)
+    role = ExitRole.EDGE if len(parts) >= EXIT_FIELDS_WITH_ROLE and parts[5] == ExitRole.EDGE else ExitRole.EXIT
+    return ExitSetting(index=int(parts[0]), iface=parts[1], tip=parts[2], name=name, weight=weight, role=role)
+
+
+def _exit_line(exit_: ExitSetting) -> str:
+    """One item of EXITS; the role only for an edge, so the line of an exit stays what it always was."""
+    role = f":{ExitRole.EDGE}" if exit_.role is ExitRole.EDGE else ""
+    return f'    "{exit_.index}:{exit_.iface}:{exit_.tip}:{exit_.name}:{exit_.weight}{role}"'
 
 
 def parse(text: str) -> CascadeSettings:
@@ -105,7 +114,7 @@ def text_of(settings: CascadeSettings) -> str:
         f"UDP_VIA_EXIT={1 if settings.udp_via_exit else 0}",
         '# "index:interface:tunnel address of the entry on that exit:display name:weight"',
         "EXITS=(",
-        *[f'    "{exit_.index}:{exit_.iface}:{exit_.tip}:{exit_.name}:{exit_.weight}"' for exit_ in settings.exits],
+        *[_exit_line(exit_) for exit_ in settings.exits],
         ")",
         "# This server's own DNS upstreams - resolved through an exit",
         "DNS_VIA_EXIT=" + _array(settings.dns_via_exit),

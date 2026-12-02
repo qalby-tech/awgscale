@@ -30,6 +30,7 @@ GATE_MODULES = (
     "core/__init__.py",
     "core/clock.py",
     "core/net.py",
+    "core/nodes.py",
     "core/shell.py",
     "service/__init__.py",
     "service/errors.py",

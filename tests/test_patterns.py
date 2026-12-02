@@ -182,8 +182,8 @@ def t_services():
     same_as_before("VERSION_RE", panel_models.VERSION_RE, r"[0-9a-f]{12}", 0, [("0123456789ab", {}), ("0123456789AB", None), ("0123456789a", None)])
     ok(panel_models.VERSION_RE.fullmatch("0123456789abc") is None, "VERSION_RE: целиком — ровно 12 знаков")
     same_as_before("INVITE_ID_RE", invites.INVITE_ID_RE, r"[a-z0-9]{6}", 0, [("abc123", {}), ("ABC123", None), ("abc12", None)])
-    same_as_before("TOP_JUMP_RE", firewall.TOP_JUMP_RE, r"-j (?P<chain>CASCADE-PEERS|DOCKER[A-Z-]*)$", 0,
-                   [("-j DOCKER-USER", {"chain": "DOCKER-USER"}), ("-j CASCADE-PEERS", {"chain": "CASCADE-PEERS"}), ("-j  DOCKER", None), ("-j ACCEPT", None)])
+    same_as_before("TOP_JUMP_RE", firewall.TOP_JUMP_RE, r"-j (?P<chain>CASCADE-PEERS|CASCADE-EDGE-FWD|DOCKER[A-Z-]*)$", 0,
+                   [("-j DOCKER-USER", {"chain": "DOCKER-USER"}), ("-j CASCADE-PEERS", {"chain": "CASCADE-PEERS"}), ("-j CASCADE-EDGE-FWD", {"chain": "CASCADE-EDGE-FWD"}), ("-j  DOCKER", None), ("-j ACCEPT", None)])
     ok(firewall.TOP_JUMP_RE.search("-A FORWARD -i awg0 -o awg0 -j CASCADE-PEERS")["chain"] == "CASCADE-PEERS" and firewall.TOP_JUMP_RE.search("-A FORWARD -j DOCKER-USER")["chain"] == "DOCKER-USER",
        "TOP_JUMP_RE: прыжок в конце правила FORWARD")
     same_as_before("tunnel IFACE_RE", keeper.IFACE_RE, r"[a-z][a-z0-9]{0,14}", 0, [("awg0", {}), ("a", {}), ("0awg", None), ("Awg0", None)])

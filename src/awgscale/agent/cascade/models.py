@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
+from awgscale.core.nodes import ExitRole
 from awgscale.watch.conf import COUNTRY_RE, DEFAULT_HOME_COUNTRY
 
 from ..iso_countries import country_in_name, is_country
@@ -52,13 +53,16 @@ class ExitSetting(BaseModel):
     name: str = Field(description="How the exit is called on the pages")
     weight: int = Field(default=DEFAULT_WEIGHT, description="Its share of the users, relative to the others")
     country: str | None = Field(default=None, description="Where the exit is (ISO 3166-1 alpha-2, lower case); None while unknown")
+    role: ExitRole = Field(default=ExitRole.EXIT, description="An exit only, or an exit that is also an entry for people abroad (an edge)")
 
     @model_serializer(mode="wrap")
     def without_unknown_country(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """The country only when it is known: an exit stored before it had one stays what it was."""
+        """The country only when it is known, the role only for an edge: an exit stored before either stays what it was."""
         shown: dict[str, Any] = handler(self)
         if self.country is None:
             shown.pop("country", None)
+        if self.role is ExitRole.EXIT:
+            shown.pop("role", None)
         return shown
 
     @property
@@ -149,7 +153,11 @@ def _exit(record: object, client_if: str) -> ExitSetting:
     country = record.get("country")
     if country is not None and not is_country(country):
         raise ValueError(f"выход {record['index']}: страна — код ISO 3166 из двух строчных латинских букв, например nl")
-    return ExitSetting(index=record["index"], iface=record["iface"], tip=record["tip"], name=record["name"], weight=record["weight"], country=country)
+    role = record.get("role", ExitRole.EXIT)
+    if role not in tuple(ExitRole):
+        raise ValueError(f"выход {record['index']}: роль — exit или edge")
+    return ExitSetting(index=record["index"], iface=record["iface"], tip=record["tip"], name=record["name"], weight=record["weight"], country=country,
+                       role=ExitRole(role))
 
 
 def checked(document: object) -> CascadeSettings:

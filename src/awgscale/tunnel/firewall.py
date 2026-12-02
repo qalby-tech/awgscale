@@ -21,12 +21,13 @@ POSTUP_COMMANDS = (
     r"iptables -I FORWARD -i %i -o %i -j DROP",
 )
 POSTUP_RE = re.compile("; ".join(POSTUP_COMMANDS))
-# A rule of FORWARD that is one of the jumps opening it — the cascade's own (the spaces) or Docker's:
+# A rule of FORWARD that is one of the jumps opening it — the cascade's own (the spaces, the edges' users) or Docker's:
 #     -A FORWARD -i awg0 -o awg0 -j CASCADE-PEERS
+#     -A FORWARD -m connmark --mark 0x300/0xf00 -j CASCADE-EDGE-FWD
 #     -A FORWARD -j DOCKER-USER
 TOP_JUMP_RE = re.compile(
     r"""
-    -j\ (?P<chain>CASCADE-PEERS|DOCKER[A-Z-]*)$      # -j DOCKER-USER
+    -j\ (?P<chain>CASCADE-PEERS|CASCADE-EDGE-FWD|DOCKER[A-Z-]*)$      # -j DOCKER-USER
     """,
     re.VERBOSE,
 )

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from awgscale.core.nodes import ExitRole
 from awgscale.service.errors import Refused
 
 from .places import Places
@@ -98,19 +99,27 @@ def route_mode(places: Places) -> RouteMode:
 
 @dataclass(frozen=True, slots=True)
 class ExitSpec:
-    """One exit as cascade.conf names it: "index:interface:tunnel address:name:weight"."""
+    """One exit as cascade.conf names it: "index:interface:tunnel address:name:weight", then ":edge" for an
+    exit that is also an entry for people abroad. Anything else in that place is an exit only."""
 
     index: int
     iface: str
     tip: str            # this server's address inside the tunnel to that exit
     name: str
     weight: int
+    role: ExitRole = ExitRole.EXIT
+
+    @property
+    def edge(self) -> bool:
+        """Its link may bring users of this server with their own tunnel addresses."""
+        return self.role is ExitRole.EDGE
 
     @classmethod
     def parse(cls, text: str) -> ExitSpec:
         parts = text.split(":")
         weight = int(parts[4]) if len(parts) > 4 and parts[4] else DEFAULT_WEIGHT
-        return cls(index=int(parts[0]), iface=parts[1], tip=parts[2], name=parts[3] if len(parts) > 3 else "", weight=weight)
+        role = ExitRole.EDGE if len(parts) > 5 and parts[5] == ExitRole.EDGE else ExitRole.EXIT
+        return cls(index=int(parts[0]), iface=parts[1], tip=parts[2], name=parts[3] if len(parts) > 3 else "", weight=weight, role=role)
 
 
 def _list(values: ConfValues, key: str) -> list[str]:
