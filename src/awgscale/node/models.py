@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pydantic import AwareDatetime, BaseModel, Field
 
-from awgscale.control.models import DIGEST_LENGTH, NodeState
+from awgscale.control.models import DIGEST_LENGTH, MAX_IFACE_LENGTH, NodeState
 
 
 class Trial(BaseModel):
@@ -21,3 +21,10 @@ class Rejected(BaseModel):
 
     version: str = Field(min_length=DIGEST_LENGTH, max_length=DIGEST_LENGTH, description="The version undone")
     at: AwareDatetime = Field(description="When it was undone")
+
+
+class EdgeKept(BaseModel):
+    """The node made an edge's interface, chains and sets: written before the first of them, dropped once they are all
+    gone again. An exit's apply takes them away only when this says they are the node's."""
+
+    interface: str = Field(min_length=1, max_length=MAX_IFACE_LENGTH, description="The users' interface the node made")

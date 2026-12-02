@@ -4,13 +4,18 @@ parameters are the exit's own, read from its disk; they are never in a state.
 
 The node never brings the interface up itself: awg-quick@awgc on the host does (at boot, from the same file),
 and its PostUp rules (forwarding, NAT into the server's WAN) belong to that unit. With the interface missing
-the file is still written and the error reported; the node tries again when the interface appears."""
+the file is still written and the error reported; the node tries again when the interface appears.
+
+On an edge the entry's peer may send from anywhere (the replies of the home networks, of its DNS and app API to
+the users): `AllowedIPs = 0.0.0.0/0`, with `Table = off` so that awg-quick never makes it the server's default
+route — the edge's own rules send only what they mark into the link. An exit's file is what link.sh writes."""
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from ipaddress import IPv4Network
 from pathlib import Path
 
 from awgscale.control.models import LinkState
@@ -31,6 +36,8 @@ NEVER = 0                       # `awg show … latest-handshakes` of a peer tha
 CONF_SUFFIX = ".conf"
 PEER_FIELDS = 2                 # `awg show … latest-handshakes`: key, moment
 TRANSFER_FIELDS = 3             # `awg show … transfer`: key, received, sent
+TABLE_OFF = "Table = off"       # an edge's link: awg-quick makes no route of its AllowedIPs
+ANYWHERE = IPv4Network("0.0.0.0/0")
 
 # The device of the default route in `ip -4 route show default`:   default via 203.0.113.1 dev eth0 proto static
 WAN_RE = re.compile(
@@ -56,14 +63,15 @@ class ConfKey(StrEnum):
     ADDRESS = "address"
     LISTEN_PORT = "listenport"
     MTU = "mtu"
+    TABLE = "table"
     PUBLIC_KEY = "publickey"
     ALLOWED_IPS = "allowedips"
     POST_UP = "postup"
     POST_DOWN = "postdown"
 
 
-SHOWN = frozenset({ConfKey.ADDRESS, ConfKey.LISTEN_PORT, ConfKey.MTU, ConfKey.ALLOWED_IPS})
-NOT_LIVE = frozenset({ConfKey.ADDRESS, ConfKey.POST_UP, ConfKey.POST_DOWN})      # syncconf does not touch them
+SHOWN = frozenset({ConfKey.ADDRESS, ConfKey.LISTEN_PORT, ConfKey.MTU, ConfKey.TABLE, ConfKey.ALLOWED_IPS})
+NOT_LIVE = frozenset({ConfKey.ADDRESS, ConfKey.TABLE, ConfKey.POST_UP, ConfKey.POST_DOWN})      # syncconf does not touch them
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +120,17 @@ def forwarding(hook: Hook, link: LinkState, wan: str) -> str:
     ))
 
 
-def render(link: LinkState, secrets: LinkSecrets, wan: str) -> str:
-    """The link's file, byte for byte what link.sh writes for the same key, PSK, parameters, port and WAN."""
+def edge_form(link: LinkState) -> LinkState:
+    """The link of an edge: its peer, the entry, may send from anywhere."""
+    peers = [peer.model_copy(update={"allowed_ips": [ANYWHERE]}) for peer in link.peers]
+    return link.model_copy(update={"peers": peers})
+
+
+def render(link: LinkState, secrets: LinkSecrets, wan: str, edge: bool = False) -> str:
+    """The link's file, byte for byte what link.sh writes for the same key, PSK, parameters, port and WAN. An edge's
+    (`edge`): its peer's AllowedIPs 0.0.0.0/0 and `Table = off` after the MTU, the rest the same."""
+    if edge:
+        link = edge_form(link)
     lines = [
         TITLE_COMMENT,
         "[Interface]",
@@ -121,6 +138,7 @@ def render(link: LinkState, secrets: LinkSecrets, wan: str) -> str:
         f"Address = {link.address}",
         f"ListenPort = {link.listen_port}",
         f"MTU = {link.mtu}",
+        *([TABLE_OFF] if edge else []),
         secrets.params,
         FORWARD_COMMENT,
         f"PostUp = {forwarding(Hook.UP, link, wan)}",
@@ -227,25 +245,27 @@ class LinkCounters:
     sent_bytes: int
 
 
+async def wan_device(run: AsyncRunner, ip: str) -> str:
+    """The device of the default route: link.sh's `ip -4 route show default | grep -oP 'dev \\K\\S+' | head -1`.
+    Raises ApplyFailed."""
+    found = await run([ip, "-4", "route", "show", "default"])
+    match = WAN_RE.search(found.out) if found.ok else None
+    if match is None:
+        raise ApplyFailed("на сервере нет маршрута по умолчанию: трафик связи некуда выпускать")
+    return match["device"]
+
+
 class Link:
     def __init__(self, settings: NodeSettings, run: AsyncRunner) -> None:
         self.__settings = settings
         self.__run = run
         self.__unsynced = True          # the kernel is not known to have the file: the first apply syncs it
 
-    async def __wan(self) -> str:
-        """The device of the default route: link.sh's `ip -4 route show default | grep -oP 'dev \\K\\S+' | head -1`."""
-        found = await self.__run([self.__settings.ip, "-4", "route", "show", "default"])
-        match = WAN_RE.search(found.out) if found.ok else None
-        if match is None:
-            raise ApplyFailed("на сервере нет маршрута по умолчанию: трафик связи некуда выпускать")
-        return match["device"]
-
-    async def plan(self, link: LinkState) -> LinkChange:
-        """What applying `link` would change. Reads only. Raises ApplyFailed."""
+    async def plan(self, link: LinkState, edge: bool = False) -> LinkChange:
+        """What applying `link` would change (`edge`: in an edge's form). Reads only. Raises ApplyFailed."""
         directory = self.__settings.amneziawg_dir
         secrets = LinkSecrets.read(directory, link.interface)
-        text = render(link, secrets, await self.__wan())
+        text = render(link, secrets, await wan_device(self.__run, self.__settings.ip), edge)
         path = directory / f"{link.interface}{CONF_SUFFIX}"
         try:
             current = read_text(path)

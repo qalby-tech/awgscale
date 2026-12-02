@@ -6,7 +6,7 @@ the real service (src/awgscale/control): asked in process for the unit checks, a
 localhost for the end-to-end one.
 
     uv run python tests/node.py
-    GOLDEN_WRITE=1 uv run python tests/node.py      writes the golden link file again
+    GOLDEN_WRITE=1 uv run python tests/node.py      writes the golden files (the link, an edge's link, users and chains) again
 
 Nothing live is touched; the keys here are made up or made for this run only."""
 import asyncio
@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 from datetime import UTC
-from ipaddress import IPv4Interface, IPv4Network
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -77,6 +77,7 @@ RECORD = f'''import json, os, sys, time
 def record(tool, argv, stdin=""):
     with open({CALLS!r}, "a") as f:
         f.write(json.dumps({{"tool": tool, "argv": argv, "stdin": stdin}}) + "\\n")
+FLAGS_DIR = {FLAGS!r}
 def flag(name):
     return os.path.exists(os.path.join({FLAGS!r}, name))
 '''
@@ -93,6 +94,14 @@ if a[:1] == ["show"] and a[-1] == "transfer":
 record("awg", a); sys.exit(1)
 ''')
 tool("ip", "#!/usr/bin/env python3\n" + RECORD + '''a = sys.argv[1:]
+if a[:3] == ["-o", "link", "show"]:                  # the users' interface of an edge: there once `link add` made it
+    if not flag(a[3] + "-there"):
+        sys.exit(1)
+    print("9: %s: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1280 qdisc noqueue state UNKNOWN mode DEFAULT\\    link/none \\    alias awgscale-edge" % a[3]); sys.exit(0)
+if a[:2] == ["link", "add"]:
+    open(os.path.join(FLAGS_DIR, a[2] + "-there"), "w").close()
+if a[:3] == ["link", "del", "dev"]:
+    os.remove(os.path.join(FLAGS_DIR, a[3] + "-there"))
 if a == ["-4", "route", "show", "default"]:
     if not flag("no-route"):
         print("default via 203.0.113.1 dev ens3 proto static metric 100")
@@ -106,6 +115,24 @@ if a[:3] == ["-o", "monitor", "link"]:
     time.sleep(3600)
 record("ip", a)
 sys.exit(0)
+''')
+# an edge's tools: iptables-save gives back what iptables-restore was given (the format is the same), the rest writes down
+RULES = os.path.join(T, "rules.txt")
+tool("iptables-restore", "#!/usr/bin/env python3\n" + RECORD + f'''text = sys.stdin.read()
+record("iptables-restore", sys.argv[1:], text)
+open({RULES!r}, "w").write(text)
+''')
+tool("iptables-save", f"#!/bin/sh\ncat {RULES} 2>/dev/null; exit 0\n")
+tool("iptables", "#!/usr/bin/env python3\n" + RECORD + '''a = sys.argv[1:]
+record("iptables", a)
+sys.exit(1 if "-D" in a else 0)
+''')
+tool("ipset", "#!/usr/bin/env python3\n" + RECORD + '''a = sys.argv[1:]
+record("ipset", a, sys.stdin.read() if a == ["restore"] else "")
+sys.exit(1 if a[:1] == ["save"] else 0)
+''')
+tool("conntrack", "#!/usr/bin/env python3\n" + RECORD + '''record("conntrack", sys.argv[1:])
+sys.exit(1)
 ''')
 for name in ("lsmod",):
     tool(name, "#!/bin/sh\necho 'amneziawg 1 0'\n")
@@ -178,7 +205,7 @@ from awgscale.control.__main__ import server_config               # noqa: E402
 from awgscale.control.app import app                              # noqa: E402
 from awgscale.control.factory import build_service, get_service   # noqa: E402
 from awgscale.control.identity import WithClientName              # noqa: E402
-from awgscale.control.models import FirewallState, LinkPeer, LinkState, NodeMode, NodeState  # noqa: E402
+from awgscale.control.models import Accepted, FirewallState, LinkPeer, LinkState, NodeMode, NodeState  # noqa: E402
 from awgscale.control.settings import get_settings as control_settings  # noqa: E402
 from awgscale.core.ashell import run                              # noqa: E402
 from awgscale.node.agent import NodeAgent                         # noqa: E402
@@ -704,6 +731,243 @@ async def foreign():
 answers = call(foreign())
 ok(all("CERTIFICATE_VERIFY_FAILED" in answer or "certificate" in answer.lower() for answer in answers.values()),
    "узел не верит серверу чужого CA и серверу не с именем control", answers)
+
+# 13. an edge (stage 2): the users' interface, the routing, the link in its edge form ──
+from awgscale.control.models import NodeRole                     # noqa: E402
+from awgscale.node.routing import Path as HomePath               # noqa: E402
+from awgscale.node.routing import rules as edge_rules            # noqa: E402
+from awgscale.node.users import render as render_users           # noqa: E402
+
+GOLDEN_EDGE_LINK = os.path.join(HERE, "golden", "node-edge-awgc.conf")
+GOLDEN_EDGE_USERS = os.path.join(HERE, "golden", "node-edge-awg0.conf")
+GOLDEN_EDGE_RULES = os.path.join(HERE, "golden", "node-edge-rules.txt")
+EDGE = NodeState.model_validate(json.load(open(os.path.join(HERE, "golden", "control.json")))["edge"])
+EXIT_OF_EDGE = NodeState.sealed(role=NodeRole.EXIT, link=EDGE.link, firewall=EDGE.firewall.model_copy(update={"udp_ports": [EDGE.link.listen_port]}), stats=EDGE.stats)
+USERS_KEY = "S" * 43 + "="
+
+
+def golden(path, text, what):
+    if WRITING:
+        with open(path, "w") as f:
+            f.write(text)
+    ok(read(path) == text, f"{what} — как в золотом файле tests/golden/{os.path.basename(path)}", text)
+
+
+ok(EDGE.digest() == EDGE.version and EDGE.role is NodeRole.EDGE, "состояние edge из золотого файла control читается узлом, версия сходится")
+edge_link = render(EDGE.link, SECRETS, "ens3", edge=True)
+exit_link = render(EDGE.link, SECRETS, "ens3")
+golden(GOLDEN_EDGE_LINK, edge_link, "awgc.conf edge")
+ok([line for line in edge_link.splitlines() if line not in exit_link.splitlines()] == ["Table = off", "AllowedIPs = 0.0.0.0/0"]
+   and [line for line in exit_link.splitlines() if line not in edge_link.splitlines()] == ["AllowedIPs = 10.77.4.2/32"],
+   "awgc.conf edge отличается от выхода только Table = off и AllowedIPs 0.0.0.0/0", edge_link)
+users_text = render_users(EDGE.users, USERS_KEY)
+golden(GOLDEN_EDGE_USERS, users_text, "awg0.conf edge")
+ok("Address" not in users_text and "MTU" not in users_text and strip(users_text) == users_text and "PresharedKey = KKKK" in users_text
+   and users_text.index("Jc = 4") < users_text.index("S1 = 33") < users_text.index("H1 = 1111") < users_text.index("I1 = <b 0xc0ffee>"),
+   "awg0.conf: без адреса (172.16.17.1 — домашний), то, что берёт awg setconf; маскировка в порядке файла входа, PSK пиров на месте", users_text)
+rules_text = "".join(f"## {path}\n" + edge_rules(EDGE.users, EDGE.routing, "ens3", path, IPv4Address("1.1.1.1")).restore_text(path) for path in HomePath)
+golden(GOLDEN_EDGE_RULES, rules_text, "цепочки edge (связь и напрямую)")
+link_rules = edge_rules(EDGE.users, EDGE.routing, "ens3", HomePath.LINK, IPv4Address("1.1.1.1")).restore_text(HomePath.LINK)
+direct_rules = edge_rules(EDGE.users, EDGE.routing, "ens3", HomePath.DIRECT, IPv4Address("1.1.1.1")).restore_text(HomePath.DIRECT)
+ok("--match-set edge_home dst -j MARK --set-mark 0x300" in link_rules and "-d 172.16.17.1/32 -p tcp -m tcp --dport 8088 -j MARK" in link_rules and "-j DNAT" not in link_rules
+   and "-s 172.16.17.0/24 -o ens3 -j MASQUERADE" in link_rules and "-i awg0 -m set --match-set edge_susp src -j DROP" in link_rules,
+   "связь: дом и переадресации помечены в таблицу 300, маскарад только в WAN, приостановленные отброшены", link_rules)
+ok("--dport 53 -j DNAT --to-destination 1.1.1.1" in direct_rules and "8088" not in direct_rules and "-j MARK" not in direct_rules,
+   "напрямую: ничего не помечено в связь, DNS — к публичному резолверу, API приложения не переадресуется", direct_rules)
+
+EDGE_STATE = os.path.join(T, "edge-state")
+PROC = os.path.join(T, "proc")
+os.makedirs(os.path.join(PROC, "net", "ipv4", "conf", "all"))
+with open(os.path.join(PROC, "net", "ipv4", "ip_forward"), "w") as f:
+    f.write("1\n")
+with open(os.path.join(PROC, "net", "ipv4", "conf", "all", "rp_filter"), "w") as f:
+    f.write("2\n")
+EDGE_CACHE = Cache(Path(EDGE_STATE))
+
+
+class Answers:
+    """Control as an edge's node sees it: reports get through while `reachable`, SSH is reached from outside."""
+
+    reachable = True
+
+    async def report(self, report):
+        if not Answers.reachable:
+            raise ControlAway("control is not reached")
+        return Accepted(verified=True if report.trial else None)
+
+    async def state(self, since):
+        raise ControlAway("not asked here")
+
+
+def edge_agent(mode, **more):
+    async def made():
+        scheduler = AsyncIOScheduler(timezone=UTC)
+        scheduler.start()
+        found = settings(mode, state_dir=EDGE_STATE, proc_sys=PROC, iptables=os.path.join(BIN, "iptables"), iptables_save=os.path.join(BIN, "iptables-save"),
+                         iptables_restore=os.path.join(BIN, "iptables-restore"), ipset=os.path.join(BIN, "ipset"), conntrack=os.path.join(BIN, "conntrack"), **{"rollback_seconds": 30, "stats_timeout_seconds": 0.2, **more})
+        made_agent = NodeAgent(found, run, Answers(), scheduler)
+        AGENTS.append((scheduler, ControlClient(found, Gate)))
+        return made_agent
+    return call(made())
+
+
+def forget_calls():
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(CALLS)
+
+
+def changing():
+    """The calls that would change something: everything but reading."""
+    return [c for c in calls() if c["tool"] in ("iptables-restore", "iptables", "conntrack") or c["tool"] == "ipset" and c["argv"][:1] != ["save"]
+            or c["tool"] == "awg" or c["tool"] == "ip" and c["argv"][:1] in (["link"], ["rule"]) or c["argv"][2:3] in (["add"], ["replace"], ["del"])]
+
+
+with open(os.path.join(AWG_DIR, "awgc.conf"), "w") as f:
+    f.write(exit_link)
+for name in ("awg0.key",):
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(AWG_DIR, name))
+forget_calls()
+
+# the server's key of the users is not there yet: nothing is applied, the report says why
+node = edge_agent(NodeMode.APPLY)
+call(node.start())
+call(node.take(EDGE))
+report, _ = call(node.build_report())
+ok("awg0.key" in (report.error or "") and read(os.path.join(AWG_DIR, "awgc.conf")) == exit_link and changing() == [] and EDGE_CACHE.applied() is None,
+   "ключа awg0.key нет: ошибка в отчёте, ничего не применено — и связь осталась в форме выхода", (report.error, changing()))
+stop_agents()
+with open(os.path.join(AWG_DIR, "awg0.key"), "w") as f:
+    f.write(USERS_KEY + "\n")
+
+# observe: says what it would change, in short Russian lines; writes nothing
+forget_calls()
+node = edge_agent(NodeMode.OBSERVE)
+call(node.start())
+call(node.take(EDGE))
+report, _ = call(node.build_report())
+ok(report.error is None and report.pending[:2] == ["link: Table — → off (after awg-quick@awgc restarts)", "link: AllowedIPs 10.77.4.2/32 → 0.0.0.0/0"]
+   and {"пользователи: +интерфейс awg0", "пиры: +2", "маршруты: +172.16.17.0/24 → awg0", "маршруты: +правила edge", "маршруты: +домашние сети (4)",
+        "пауза: +адреса (1)", "маршруты: +правило fwmark 0x300 → таблица 300", "маршруты: таблица 300 → awgc"} <= set(report.pending)
+   and any(line.startswith("firewall: udp") and line.endswith("→ 39555 47214") for line in report.pending),
+   "наблюдение на выходе, который станет edge: связь, интерфейс пользователей, пиры, маршруты, наборы, файрвол", report.pending)
+ok(changing() == [] and read(os.path.join(AWG_DIR, "awg0.conf")) is None, "и ничего не записано и не запущено", changing())
+seen_path = os.path.join(EDGE_STATE, "seen.json")
+ok(oct(os.stat(seen_path).st_mode & 0o777) == "0o600" and "K" * 43 + "=" in read(seen_path) and EDGE_CACHE.seen() == EDGE,
+   "seen.json с PSK пользователей — 0600, PSK текстом (JSON), читается обратно с той же версией", oct(os.stat(seen_path).st_mode))
+stop_agents()
+
+# apply: the link in its edge form, awg0 made by the node, the sets, the chains, the rule and the table
+forget_calls()
+node = edge_agent(NodeMode.APPLY)
+call(node.start())
+call(node.report())                                                      # control answered: home goes through the link
+call(node.take(EDGE))
+report, _ = call(node.build_report())
+done = [(c["tool"], c["argv"][:4]) for c in changing()]
+ok(report.error is None and EDGE_CACHE.applied() == EDGE and read(os.path.join(AWG_DIR, "awgc.conf")) == edge_link
+   and read(os.path.join(AWG_DIR, "awg0.conf")) == users_text, "edge применён: awgc.conf в форме edge, awg0.conf записан, состояние сохранено", report)
+ok(done[:7] == [("awg", ["syncconf", "awgc", "/dev/stdin"]), ("ip", ["link", "add", "awg0", "type"]), ("ip", ["link", "set", "dev", "awg0"]),
+                ("awg", ["syncconf", "awg0", "/dev/stdin"]), ("ip", ["link", "set", "dev", "awg0"]), ("ip", ["-4", "route", "replace", "172.16.17.0/24"]),
+                ("ipset", ["restore"])] and done[7][0] == "iptables-restore" and sum(1 for c in changing() if c["tool"] == "iptables" and "-I" in c["argv"]) == 6,
+   "порядок: связь, awg0 сделан (amneziawg, alias), syncconf, MTU и включён, маршрут 172.16.17.0/24, наборы, цепочки, шесть переходов", done)
+ipset_text = [c for c in calls("ipset") if c["argv"] == ["restore"]][0]["stdin"]
+ok("swap edge_home_new edge_home" in ipset_text and "add edge_susp_new 172.16.17.3/32" in ipset_text and "add edge_home_new 5.8.0.0/18" in ipset_text,
+   "наборы наполняются рядом и подменяются разом (swap)", ipset_text)
+ok("-I PREROUTING 1 -j EDGE-RAW" in " ".join(" ".join(c["argv"]) for c in calls("iptables")) and any(c["argv"][:3] == ["-4", "rule", "add"] for c in calls("ip"))
+   and any(c["argv"][:4] == ["-4", "route", "replace", "default"] and "300" in c["argv"] for c in calls("ip")), "переход, правило fwmark и таблица 300 поставлены")
+ok(EDGE_CACHE.edge() is not None and oct(os.stat(os.path.join(EDGE_STATE, "state.json")).st_mode & 0o777) == "0o600", "edge.json — узел сделал edge; state.json с PSK — 0600")
+synced_users = [c for c in calls("awg") if c["argv"][1:2] == ["awg0"]][0]["stdin"]
+ok(synced_users == strip(users_text) and "PresharedKey = LLLL" in synced_users, "awg0 получил файл через stdin awg syncconf")
+
+# the path: control silent → home and DNS directly; the check is the job's
+before = len(calls("iptables-restore"))
+call(node.check_path())
+ok(len(calls("iptables-restore")) == before, "связь жива и control отвечал — путь тот же, ничего не переписано")
+node._NodeAgent__contact = node._NodeAgent__contact - __import__("datetime").timedelta(seconds=1000)
+call(node.check_path())
+switched = calls("iptables-restore")[-1]["stdin"] if len(calls("iptables-restore")) > before else ""
+ok("DNAT --to-destination 1.1.1.1" in switched and "awgscale-edge direct" in switched and calls("conntrack")[-1]["argv"] == ["-D", "--mark", "0x300"],
+   "control молчит дольше окна — дом напрямую, DNS к резолверу, соединения через связь забыты", (switched, calls("conntrack")))
+call(node.report())                                                      # control answers again: back at once
+ok("awgscale-edge link" in calls("iptables-restore")[-1]["stdin"] and calls("conntrack")[-1]["argv"] == ["-D", "--mark", "0x301"],
+   "control ответил — сразу обратно через связь, прямые соединения домой забыты", calls("conntrack")[-1])
+
+# back to an exit: everything of the edge goes, the link takes the exit's form again
+forget_calls()
+call(node.take(EXIT_OF_EDGE))
+report, _ = call(node.build_report())
+ok(report.error is None and read(os.path.join(AWG_DIR, "awgc.conf")) == exit_link and read(os.path.join(AWG_DIR, "awg0.conf")) is None
+   and not os.path.exists(os.path.join(FLAGS, "awg0-there")) and EDGE_CACHE.edge() is None and os.path.exists(os.path.join(AWG_DIR, "awg0.key")),
+   "edge → выход: awgc.conf в форме выхода, awg0 удалён, awg0.conf удалён (ключ остаётся), edge.json снят", report)
+removed = " | ".join(" ".join(c["argv"]) for c in calls("iptables"))
+ok(all(f"-X {chain}" in removed for chain in ("EDGE-RAW", "EDGE-MARK", "EDGE-MSS", "EDGE-DNAT", "EDGE-SNAT", "EDGE-FORWARD"))
+   and any(c["argv"][:2] == ["destroy", "edge_home"] for c in calls("ipset")) and any(c["argv"][:3] == ["-4", "rule", "del"] for c in calls("ip"))
+   and any(c["argv"][:4] == ["-4", "route", "flush", "table"] for c in calls("ip")), "переходы, цепочки, наборы, правило и таблица сняты", removed)
+ok(set(report.pending) >= {"маршруты: −правила edge", "пользователи: −интерфейс awg0", "пользователи: −awg0.conf", "link: AllowedIPs 0.0.0.0/0 → 10.77.4.2/32"},
+   "отчёт называет, что снято", report.pending)
+forget_calls()
+call(node.take(EXIT_OF_EDGE))
+ok([c for c in calls() if c["tool"] in ("iptables", "ipset", "iptables-restore", "conntrack")] == [], "выход без edge.json: ни одного вопроса к iptables и ipset")
+stop_agents()
+
+# an edge on trial whose reports never get through: the exit comes back whole
+Answers.reachable = False
+node = edge_agent(NodeMode.APPLY, rollback_seconds=ROLLBACK)
+call(node.start())
+call(node.take(EDGE))
+ok(os.path.exists(os.path.join(FLAGS, "awg0-there")) and EDGE_CACHE.trial() is not None and EDGE_CACHE.edge() is not None, "выход → edge на испытании: awg0 и правила стоят")
+forget_calls()
+wait(ROLLBACK + 1)
+report, _ = call(node.build_report())
+ok(not os.path.exists(os.path.join(FLAGS, "awg0-there")) and EDGE_CACHE.edge() is None and EDGE_CACHE.trial() is None and EDGE_CACHE.applied() == EXIT_OF_EDGE
+   and read(os.path.join(AWG_DIR, "awgc.conf")) == exit_link and read(os.path.join(AWG_DIR, "awg0.conf")) is None
+   and any(c["argv"][-2:] == ["-X", "EDGE-MARK"] for c in calls("iptables")) and "пользователи и маршруты edge: откатаны" in report.pending,
+   "отчёт не дошёл за окно: файрвол, awg0, цепочки и awgc.conf выхода — всё как до испытания", (report.pending, EDGE_CACHE.edge()))
+stop_agents()
+Answers.reachable = True
+os.remove(os.path.join(EDGE_STATE, "rejected.json"))                    # the same version is tried again below
+
+# a restart, and a reboot, of an edge: the kept state is applied at start, before control is asked
+node = edge_agent(NodeMode.APPLY)
+call(node.start())
+call(node.take(EDGE))
+ok(EDGE_CACHE.applied() == EDGE and EDGE_CACHE.trial() is None, "edge применён и оставлен")
+stop_agents()
+Answers.reachable = False
+forget_calls()
+node = edge_agent(NodeMode.APPLY)
+call(node.start())
+ok([c for c in calls() if c["tool"] in ("iptables-restore", "conntrack") or c["argv"][:2] == ["link", "add"]] == [],
+   "перезапуск агента на живом edge (control ещё не спрошен, рукопожатие свежее): ничего не переписано, соединения не тронуты", changing())
+stop_agents()
+flag("awg0-there", False)
+os.remove(RULES)
+forget_calls()
+node = edge_agent(NodeMode.APPLY)
+call(node.start())
+restored = calls("iptables-restore")
+ok(any(c["argv"][:3] == ["link", "add", "awg0"] for c in calls("ip")) and restored and "awgscale-edge link" in restored[-1]["stdin"]
+   and any(c["argv"] == ["restore"] for c in calls("ipset")), "после перезагрузки (ядро пустое, control недоступен): узел сам делает awg0, наборы и цепочки из сохранённого состояния",
+   changing())
+call(node.take(EXIT_OF_EDGE))
+Answers.reachable = True
+stop_agents()
+
+# what is refused: an edge without its parts, another role, a strict rp_filter
+node = edge_agent(NodeMode.APPLY)
+call(node.start())
+call(node.take(NodeState.sealed(role=NodeRole.EDGE, link=EDGE.link, firewall=EDGE.firewall, stats=EDGE.stats)))
+ok("нет пользователей" in call(node.build_report())[0].error, "edge без пользователей и маршрутизации не применяется")
+call(node.take(NodeState.sealed(role=NodeRole.ENTRY_HOME, link=EDGE.link, firewall=EDGE.firewall, stats=EDGE.stats)))
+ok("роль entry-home" in call(node.build_report())[0].error, "роль entry-home этот узел не применяет")
+with open(os.path.join(PROC, "net", "ipv4", "conf", "all", "rp_filter"), "w") as f:
+    f.write("1\n")
+forget_calls()
+call(node.take(EDGE))
+ok("rp_filter" in (call(node.build_report())[0].error or "") and changing() == [] and read(os.path.join(AWG_DIR, "awgc.conf")) == exit_link,
+   "rp_filter строгий: edge не применяется (ответы из дома отбрасывались бы), ничего не тронуто", call(node.build_report())[0].error)
+stop_agents()
 
 STATS.shutdown()
 shutil.rmtree(T, ignore_errors=True)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from ipaddress import IPv4Address
 from pathlib import Path
 
 from pydantic import Field
@@ -38,6 +39,20 @@ class NodeSettings(BaseSettings):
     stats_timeout_seconds: float = Field(default=3, gt=0, description="How long the stats service has to answer")
     awg: str = Field(default="/usr/bin/awg", min_length=1, description="The awg tool (the host's, mounted): syncconf and the link's counters")
     ip: str = Field(default="ip", min_length=1, description="The ip tool: the default route's device, the link's presence and MTU, its events")
+    iptables: str = Field(default="iptables", min_length=1, description="The iptables tool of the image (the exit's own flavour): an edge's jumps into its chains")
+    iptables_save: str = Field(default="iptables-save", min_length=1, description="What an edge's chains are now")
+    iptables_restore: str = Field(default="iptables-restore", min_length=1, description="An edge's chains written in one go, table by table")
+    ipset: str = Field(default="ipset", min_length=1, description="The ipset tool: an edge's home networks and paused users")
+    conntrack: str = Field(default="conntrack", min_length=1, description="The conntrack tool: an edge's connections of the other path forgotten when home traffic switches")
+    proc_sys: Path = Field(default=Path("/proc/sys"), description="The kernel's settings: an edge checks forwarding and rp_filter, it cannot change them")
+    users_kind: str = Field(default="amneziawg", min_length=1, description="The kind of link an edge's users' interface is made as (`ip link add awg0 type …`)")
+    users_mtu: int = Field(default=1280, ge=576, le=9000, description="The MTU of an edge's users' interface: the home entry's awg0 has 1280")
+    link_fresh_seconds: float = Field(
+        default=300, gt=0, description="An edge sends home through the link only while its latest handshake is newer than this (it is renewed every two minutes while control is asked)",
+    )
+    control_away_seconds: float = Field(default=150, gt=0, description="An edge sends home directly once control has not answered for this long")
+    path_check_seconds: float = Field(default=15, gt=0, description="How often an edge looks whether its home traffic must switch between the link and its own WAN")
+    fallback_resolver: IPv4Address = Field(default=IPv4Address("1.1.1.1"), description="Where an edge sends its users' DNS while the link is down")
 
 
 @lru_cache

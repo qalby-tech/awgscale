@@ -1,0 +1,66 @@
+## link
+*raw
+:EDGE-RAW - [0:0]
+-A EDGE-RAW -m comment --comment "awgscale-edge link 1800a837a596"
+-A EDGE-RAW -i awg0 -m set --match-set edge_susp src -j DROP
+COMMIT
+*mangle
+:EDGE-MARK - [0:0]
+:EDGE-MSS - [0:0]
+-A EDGE-MARK -m comment --comment "awgscale-edge link 2d3891dc134a"
+-A EDGE-MARK -i awg0 -m set --match-set edge_home dst -j MARK --set-mark 0x300
+-A EDGE-MARK -i awg0 -d 172.16.17.1/32 -p tcp -m tcp --dport 53 -j MARK --set-mark 0x300
+-A EDGE-MARK -i awg0 -d 172.16.17.1/32 -p tcp -m tcp --dport 8088 -j MARK --set-mark 0x300
+-A EDGE-MARK -i awg0 -d 172.16.17.1/32 -p udp -m udp --dport 53 -j MARK --set-mark 0x300
+-A EDGE-MARK -m mark --mark 0x300 -j CONNMARK --save-mark
+-A EDGE-MSS -m comment --comment "awgscale-edge link 29e1b7956990"
+-A EDGE-MSS -o awg0 -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
+-A EDGE-MSS -i awg0 -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
+COMMIT
+*nat
+:EDGE-DNAT - [0:0]
+:EDGE-SNAT - [0:0]
+-A EDGE-DNAT -m comment --comment "awgscale-edge link e3b0c44298fc"
+-A EDGE-SNAT -m comment --comment "awgscale-edge link 21a5307a6ba7"
+-A EDGE-SNAT -s 172.16.17.0/24 -o ens3 -j MASQUERADE
+COMMIT
+*filter
+:EDGE-FORWARD - [0:0]
+-A EDGE-FORWARD -m comment --comment "awgscale-edge link 76dfe1b3f91f"
+-A EDGE-FORWARD -i awg0 -o awg0 -j DROP
+-A EDGE-FORWARD -i awg0 -j ACCEPT
+-A EDGE-FORWARD -o awg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+COMMIT
+## direct
+*raw
+:EDGE-RAW - [0:0]
+-A EDGE-RAW -m comment --comment "awgscale-edge direct 1800a837a596"
+-A EDGE-RAW -i awg0 -m set --match-set edge_susp src -j DROP
+COMMIT
+*mangle
+:EDGE-MARK - [0:0]
+:EDGE-MSS - [0:0]
+-A EDGE-MARK -m comment --comment "awgscale-edge direct 27104e7ea18f"
+-A EDGE-MARK -i awg0 -m set --match-set edge_home dst -j CONNMARK --set-mark 0x301
+-A EDGE-MARK -i awg0 -d 172.16.17.1/32 -p tcp -m tcp --dport 53 -j CONNMARK --set-mark 0x301
+-A EDGE-MARK -i awg0 -d 172.16.17.1/32 -p udp -m udp --dport 53 -j CONNMARK --set-mark 0x301
+-A EDGE-MSS -m comment --comment "awgscale-edge direct 29e1b7956990"
+-A EDGE-MSS -o awg0 -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
+-A EDGE-MSS -i awg0 -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240
+COMMIT
+*nat
+:EDGE-DNAT - [0:0]
+:EDGE-SNAT - [0:0]
+-A EDGE-DNAT -m comment --comment "awgscale-edge direct 78507218c4e9"
+-A EDGE-DNAT -i awg0 -d 172.16.17.1/32 -p tcp -m tcp --dport 53 -j DNAT --to-destination 1.1.1.1
+-A EDGE-DNAT -i awg0 -d 172.16.17.1/32 -p udp -m udp --dport 53 -j DNAT --to-destination 1.1.1.1
+-A EDGE-SNAT -m comment --comment "awgscale-edge direct 21a5307a6ba7"
+-A EDGE-SNAT -s 172.16.17.0/24 -o ens3 -j MASQUERADE
+COMMIT
+*filter
+:EDGE-FORWARD - [0:0]
+-A EDGE-FORWARD -m comment --comment "awgscale-edge direct 76dfe1b3f91f"
+-A EDGE-FORWARD -i awg0 -o awg0 -j DROP
+-A EDGE-FORWARD -i awg0 -j ACCEPT
+-A EDGE-FORWARD -o awg0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+COMMIT

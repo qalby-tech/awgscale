@@ -30,7 +30,7 @@ apt_of() {
         tunnel) echo "iptables iproute2" ;;
         exits)  echo "openssh-client iproute2 iputils-ping" ;;
         control) echo "openssl" ;;
-        node)   echo "iptables iproute2" ;;
+        node)   echo "iptables ipset conntrack iproute2" ;;
         users)  echo "iproute2" ;;
         *)      echo "" ;;
     esac

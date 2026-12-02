@@ -112,7 +112,8 @@ the stock-client name of the edges is `eu.<domain>`.
 
 ### What an edge does
 
-* **The users' interface** `awg0`, `172.16.17.1/24`: the same server key, port and obfuscation
+* **The users' interface** `awg0`, no address of its own (only the route `172.16.17.0/24 dev awg0`,
+  so `172.16.17.1` is never local on the edge and its DNS and API go into the link): the same server key, port and obfuscation
   params as the home entry's, and the same peers (public key, PSK, tunnel address). A user's config
   for an edge differs only in `Endpoint` (`eu.<domain>`), so the app can switch by changing that one
   line (stage 3). The edge gets no user's private key: they are for showing configs, on the panel.

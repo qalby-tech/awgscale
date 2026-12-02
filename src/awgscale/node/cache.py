@@ -1,5 +1,6 @@
 """What the node keeps in its state directory, so that it comes back without control:
-the state it applied, the one it last saw (observe), a firewall change on trial, a version undone."""
+the state it applied, the one it last saw (observe), a firewall change on trial, a version undone, the edge it made.
+An edge's state holds its users' preshared keys: every file is the owner's only (0600) in a directory of its own (0700)."""
 from __future__ import annotations
 
 import logging
@@ -12,7 +13,7 @@ from pydantic import BaseModel, ValidationError
 from awgscale.control.models import NodeState
 
 from .files import read_text, write_atomic
-from .models import Rejected, Trial
+from .models import EdgeKept, Rejected, Trial
 
 log = logging.getLogger("awgscale.node")
 
@@ -26,6 +27,7 @@ class CacheFile(StrEnum):
     SEEN = "seen.json"              # observe: the last state control gave; never taken for an applied one
     TRIAL = "trial.json"            # a firewall change waiting for a report to get through
     REJECTED = "rejected.json"      # the last version whose firewall was undone
+    EDGE = "edge.json"              # the node made an edge's interface, chains and sets
 
 
 class Cache:
@@ -44,7 +46,7 @@ class Cache:
 
     def __write(self, name: CacheFile, value: BaseModel) -> None:
         self.__directory.mkdir(mode=PRIVATE_DIR_MODE, parents=True, exist_ok=True)
-        write_atomic(self.__directory / name, value.model_dump_json(by_alias=True) + "\n")
+        write_atomic(self.__directory / name, value.model_dump_json(by_alias=True) + "\n")    # JSON mode: a preshared key as its text, PRIVATE_FILE_MODE
 
     def __drop(self, name: CacheFile) -> None:
         (self.__directory / name).unlink(missing_ok=True)
@@ -83,3 +85,12 @@ class Cache:
 
     def set_rejected(self, rejected: Rejected) -> None:
         self.__write(CacheFile.REJECTED, rejected)
+
+    def edge(self) -> EdgeKept | None:
+        return self.__read(CacheFile.EDGE, EdgeKept)
+
+    def set_edge(self, edge: EdgeKept | None) -> None:
+        if edge is None:
+            self.__drop(CacheFile.EDGE)
+        else:
+            self.__write(CacheFile.EDGE, edge)
