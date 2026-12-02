@@ -49,6 +49,11 @@ class ExitsSettings(BaseSettings):
     )
     node_report_seconds: float = Field(default=90, gt=0, description="How long a node just installed has to report to control before the step fails")
     node_silent_seconds: float = Field(default=180, gt=0, description="A node whose last report is older than this is shown as silent (it reports every minute)")
+    node_sync_seconds: float = Field(
+        default=300,
+        gt=0,
+        description="How long an update waits for a node that applies to report the state control compiled (a firewall change is tried for two minutes first)",
+    )
 
     @property
     def key_file(self) -> Path:

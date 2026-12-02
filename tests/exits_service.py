@@ -423,10 +423,32 @@ ok(S.nodes()["2"]["node_mode"] == "apply", "режим записан, когд�
 plan()
 r, job = run(S.op_mode, {"index": 2, "mode": "apply"})
 ok(r == {"ok": True, "started": False} and calls() == [], "тот же режим ещё раз: операции нет, на сервер не заходим", r)
+
+
+def node_said(applied, error=None):
+    """control's answer about exit 2: its agent applies, has reported (later than any step started), runs `applied`."""
+    later = (__import__("datetime").datetime.now(__import__("datetime").UTC) + __import__("datetime").timedelta(minutes=1)).isoformat()
+    report = {"applied": applied, "mode": "apply", "error": error, "pending": [], "trial": None}
+    CONTROL["nodes"] = [{"index": 2, "role": "exit", "version": "a" * 64, "reported": later, "report": report}]
+
+
+node_said("a" * 64)
 plan()
 r, job = run(S.op_update, {"index": 2})
 install = next((c for c in calls() if c["what"] == "node.sh:install"), {"cmd": ""})
 ok(job["state"] == "done" and "MODE=apply" in install["cmd"], "обновление ставит агента в режиме этого выхода, а не в общем по умолчанию", install["cmd"])
+ok("firewall.sh:arm" not in whats() and "firewall.sh:keep" not in whats() and "stats.sh" in whats(),
+   "агент применяет: обновление не пишет файрвол по SSH, а ждёт, что агент запустил версию control; мониторинг ставится как раньше", whats())
+node_said("b" * 64, error="iptables: Bad rule")
+plan()
+r, job = run(S.op_update, {"index": 2})
+ok(job["state"] == "failed" and [s["key"] for s in job["steps"] if s["state"] == "fail"] == ["firewall"] and "iptables: Bad rule" in job["error"]
+   and "firewall.sh:arm" not in whats() and "stats.sh" not in whats(), "агент не применил состояние: шаг «Файрвол» не прошёл, со словами агента; по SSH файрвол не тронут", [job, whats()])
+node_said("b" * 64)
+plan()
+r, job = run(S.op_update, {"index": 2})
+ok(job["state"] == "failed" and "ещё пробует" in job["error"], "агент на другой версии и без ошибки — тоже не прошёл, сказано, что он молчит или ещё пробует", job["error"])
+CONTROL["nodes"] = None
 CONTROL["reports"] = False
 plan()
 r, job = run(S.op_mode, {"index": 2, "mode": "observe"})

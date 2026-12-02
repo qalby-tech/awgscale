@@ -1,6 +1,6 @@
 # Multi-entry: every server an entry, an exit, or both
 
-Status: approved design (2026-11-30), not started. Today's layout is in [architecture.md](architecture.md).
+Status: stage 1 done (2026-12-02): every exit runs its node agent in apply mode. Today's layout is in [architecture.md](architecture.md).
 
 ## Target
 
@@ -94,6 +94,12 @@ service on every server: pulls, applies, reports). Not "bundle": `watch/bundle.p
    `control`; ufw on `awgk+`.
 4. Panel: each server's applied version and last report. Then exit2 in observe → apply → the others;
    after that the firewall and link steps of `exits` go through the state instead of SSH.
+
+Done: an UPDATE of an exit whose agent applies no longer writes the firewall over SSH; its firewall
+step waits (`EXITS_NODE_SYNC_SECONDS`) for a report that the agent runs the version control compiled.
+The link's peers, port and MTU were the agent's already. SSH stays for what is installed: packages,
+the module, the stats service, the agent itself, and the first link and firewall of an ADD (the agent
+reaches control only over the link).
 
 Tests: compile per role (golden JSON), long poll and 304, a node that starts with no entry, a firewall
 change that cuts the link and is rolled back, a two-exit `tests/stack.sh` run with `control` stopped.

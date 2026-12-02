@@ -7,7 +7,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Awaitable, Callable, Mapping
@@ -16,12 +16,14 @@ from pydantic import SecretStr
 
 from awgscale.agent.commands import Command
 from awgscale.core.links import EXIT_LINK_IFACE, LinkPlan
+from awgscale.core.nodes import NodeMode
 
 from .agent import Agent
+from .agents import status_of
 from .control import ControlDoor
 from .entry import EntryLinks, ExitSide
 from .errors import Failed
-from .models import Job, JobKind, Node, StepKey, StepState
+from .models import AgentStatus, Job, JobKind, Node, StepKey, StepState
 from .registry import Registry
 from .settings import ExitsSettings
 from .ssh import Ssh, Target
@@ -263,9 +265,14 @@ class JobSteps:
             raise Failed("туннель до сервера не отвечает: возможно, его порт закрыт у провайдера или адрес недоступен со входного сервера")
 
     async def firewall(self, work: Work) -> None:
+        """The script is sent either way. The rules: on an exit whose node agent applies, by the agent from the state
+        control compiled (it tries a change and keeps it only while control still reaches the exit's SSH); else by SSH."""
         plan = work.plan
         settings = self.__settings
         await self.__ssh.send_file(work.target, settings.remote / "exit-firewall.sh", "/usr/local/sbin/exit-firewall.sh", "755")
+        if work.job.kind is JobKind.UPDATE and work.node.mode is NodeMode.APPLY:
+            await self.__state_applied(work)
+            return
         stats_rule = stats_firewall_rule(plan.entry_address, plan.exit_address, settings.stats_port)
         await self.__ssh.script(
             work.target, "firewall.sh", args="arm", timeout=ARM_TIMEOUT,
@@ -275,6 +282,27 @@ class JobSteps:
         if not await self.__ssh.can_login(work.target):
             raise Failed("после включения файрвола сервер не пускает по SSH — правила сами снимутся через две минуты")
         await self.__ssh.script(work.target, "firewall.sh", args="keep", timeout=KEEP_TIMEOUT)
+
+    async def __state_applied(self, work: Work) -> None:
+        """Waits for a report made after this moment that says the node runs the version control compiled for it."""
+        settings = self.__settings
+        index = work.job.index
+        started = datetime.now(UTC)
+        silent_after = timedelta(seconds=settings.node_silent_seconds)
+        said: list[str] = []
+
+        async def synced() -> bool:
+            answer = await self.__control.nodes()
+            summary = next((node for node in answer.nodes if node.index == index), None)
+            if summary is None or summary.reported is None or summary.reported < started:
+                return False
+            status = status_of(summary, datetime.now(UTC), silent_after)
+            error = (summary.report.error if summary.report else None) or summary.error
+            said[:] = [error] if error else []
+            return status is AgentStatus.SYNCED
+
+        if not await self.__wait_for(synced, settings.node_sync_seconds):
+            raise Failed("агент узла не применил файрвол из состояния" + (f": {said[0]}" if said else " — он молчит или ещё пробует изменение"))
 
     async def stats(self, work: Work) -> None:
         for name in ("server.py", "Dockerfile"):
