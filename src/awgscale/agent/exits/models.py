@@ -6,7 +6,7 @@ from typing import Any, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from awgscale.core.nodes import NodeMode
+from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.exits.models import AgentsAnswer, ExitAgent, Job, Node
 
 from ..cascade.models import EXIT_NAME_RE, MAX_INDEX, MIN_INDEX, CascadeChanged, CascadeSettings, ExitSetting
@@ -124,6 +124,7 @@ class ServersShown(BaseModel):
 
     def wire(self) -> dict[str, Any]:
         registry = self.registry
+        edge = {"edge": registry.edge.model_dump(mode="json")} if registry.edge.host else {}       # no name: the answer as it was before the edges
         return {
             "ok": True,
             "nodes": {index: _server_shown(node) for index, node in registry.nodes.items()},
@@ -132,6 +133,7 @@ class ServersShown(BaseModel):
             "key": registry.key,
             "countries": {str(index): country for index, country in self.countries.items()},
             "stored": {str(index): country for index, country in self.stored.items()},
+            **edge,
         }
 
 
@@ -160,6 +162,18 @@ class ModeStarted(BaseModel):
     name: str = Field(description="Its name")
     mode: NodeMode = Field(description="The mode asked for")
     already: bool = Field(description="It runs in that mode already: nothing begun")
+
+    def wire(self) -> dict[str, Any]:
+        return self.model_dump(mode="json")
+
+
+class RoleStarted(BaseModel):
+    """The job that makes an exit an edge, or an exit only again, has begun."""
+
+    ok: bool = Field(default=True, description="Always true: a refusal has another shape")
+    index: int = Field(description="Number of the exit")
+    name: str = Field(description="Its name")
+    role: ExitRole = Field(description="The role asked for")
 
     def wire(self) -> dict[str, Any]:
         return self.model_dump(mode="json")

@@ -13,6 +13,7 @@ import {
   CodeTab,
   GroupFilter,
   KidsList,
+  UserEntry,
   type Client,
   type CodeData,
   type Conflict,
@@ -35,6 +36,10 @@ export interface Diag {
 export interface CodeView {
   name: string;
   tab: CodeTab;
+  /** Where the config shown connects: the home entry, or the edges abroad. */
+  entry: UserEntry;
+  /** A config abroad is offered (as the last config loaded said). */
+  edge: boolean;
   data: CodeData | null;
   error: string | null;
   diag: Diag | null;
@@ -257,21 +262,35 @@ export async function runDiag(name: string): Promise<void> {
   patchCode(name, { diag: { pending: false, items, error } });
 }
 
-export async function openCode(name: string, tab: CodeTab = CodeTab.Vpn): Promise<void> {
-  set({ code: { name, tab, data: null, error: null, diag: null }, invite: null });
-  if (tab === CodeTab.Diag) void runDiag(name);
+async function loadCode(name: string, entry: UserEntry): Promise<void> {
   let data: CodeData | null = null;
   let failure: string | null = null;
+  const query = entry === UserEntry.Eu ? "?entry=" + entry : "";
   try {
-    data = await api<CodeData>("/api/clients/" + encodeURIComponent(name) + "/qr");
+    data = await api<CodeData>("/api/clients/" + encodeURIComponent(name) + "/qr" + query);
   } catch (error) {
     if (isAuthError(error)) return;
     failure = (error as Error).message;
   }
   const shown = get().code;
-  if (shown?.name !== name) return;
+  if (shown?.name !== name || shown.entry !== entry) return;
   const noVpnCode = !!data && !data.uri && !data.uri_png && shown.tab === CodeTab.Vpn;
-  patchCode(name, { data, error: failure, ...(noVpnCode ? { tab: CodeTab.Wg } : {}) });
+  const edge = data ? !!data.edge : shown.edge;
+  patchCode(name, { data, error: failure, edge, ...(noVpnCode ? { tab: CodeTab.Wg } : {}) });
+}
+
+export async function openCode(name: string, tab: CodeTab = CodeTab.Vpn): Promise<void> {
+  set({ code: { name, tab, entry: UserEntry.Ru, edge: false, data: null, error: null, diag: null }, invite: null });
+  if (tab === CodeTab.Diag) void runDiag(name);
+  await loadCode(name, UserEntry.Ru);
+}
+
+/** The config of the user shown, to the home entry or to the edges abroad. */
+export function showCodeEntry(entry: UserEntry): void {
+  const code = get().code;
+  if (!code || code.entry === entry) return;
+  patchCode(code.name, { entry, data: null, error: null });
+  void loadCode(code.name, entry);
 }
 
 export function showCodeTab(tab: CodeTab): void {

@@ -273,8 +273,10 @@ def t_reads():
     del REPLIES["sites-get"]
     ASKED.clear()
     ok(new("GET", "/api/clients/ann/qr") == (200, {"ok": True, "did": "qr", "with": ["ann"]}) and new("GET", "/api/diag?name=ann")[1]["with"] == ["ann"], "код подключения и проверка пользователя")
+    ok(new("GET", "/api/clients/ann/qr?entry=eu") == (200, {"ok": True, "did": "qr", "with": ["ann", "eu"]}) and new("GET", "/api/clients/ann/qr?entry=ru")[1]["with"] == ["ann"],
+       "код подключения за границу: агенту — имя и eu; ru — как без входа")
     ok(new("GET", "/api/clients/-x/qr") == (400, {"ok": False, "error": "некорректное имя"}) and new("GET", "/api/diag?name=a%20b")[0] == 400 and new("GET", "/api/diag")[0] == 400
-       and new("GET", "/api/clients/a/b/qr")[0] == 400 and len(ASKED) == 2, "негодное имя не доходит до агента — 400")
+       and new("GET", "/api/clients/a/b/qr")[0] == 400 and new("GET", "/api/clients/ann/qr?entry=de")[0] == 422 and len(ASKED) == 4, "негодное имя или вход не доходят до агента")
     ASKED.clear()
     ok(new("GET", "/api/check?host=Example.COM.")[1]["with"] == ["example.com"] and new("GET", "/api/probe?host=example.com&path=/watch%3Fv%3D1")[1]["with"] == ["example.com", "/watch?v=1"]
        and new("GET", "/api/probe?host=example.com")[1]["with"] == ["example.com", "/"], "проверка адреса: имя в нижнем регистре без точки в конце; путь страницы по умолчанию «/»")
@@ -414,6 +416,9 @@ def t_changes():
     ok(sent("POST", "/api/exits/mode", {"index": 1, "mode": "apply"})[2]["args"] == ["exit-mode", "1", "apply"] and sent("POST", "/api/exits/mode", {"index": 3, "mode": "observe"})[2]["args"] == ["exit-mode", "3", "observe"]
        and all(new("POST", "/api/exits/mode", bad) == (400, {"ok": False, "error": "режим агента: observe или apply"}) for bad in ({"index": 1, "mode": "APPLY"}, {"index": 1}, {"index": 0, "mode": "apply"}, {"mode": "apply"})),
        "режим агента выхода: агенту — номер и режим; не та форма — 400 с подсказкой")
+    ok(sent("POST", "/api/exits/role", {"index": 1, "role": "edge"})[2]["args"] == ["exit-role", "1", "edge"] and sent("POST", "/api/exits/role", {"index": 3, "role": "exit"})[2]["args"] == ["exit-role", "3", "exit"]
+       and all(new("POST", "/api/exits/role", bad) == (400, {"ok": False, "error": "роль выхода: exit или edge"}) for bad in ({"index": 1, "role": "Edge"}, {"index": 1}, {"index": 0, "role": "edge"}, {"role": "edge"})),
+       "роль выхода: агенту — номер и роль; не та форма — 400 с подсказкой")
     REPLIES["exit-remove"] = {"ok": False, "error": "на нём 5 пользователей", "confirm": True}
     ok(new("POST", "/api/exits/remove", {"index": 3}) == (409, {"ok": False, "error": "на нём 5 пользователей", "confirm": True}), "агент просит подтвердить — 409")
     REPLIES["exit-remove"] = {"ok": False, "error": "нет такого"}

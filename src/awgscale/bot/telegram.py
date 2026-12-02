@@ -1,6 +1,7 @@
 """The Telegram Bot API, as much of it as the bot uses."""
 from __future__ import annotations
 
+import json
 import logging
 from enum import StrEnum
 from typing import Any
@@ -127,18 +128,17 @@ class Telegram:
     async def answer_callback_query(self, callback_id: str) -> None:
         await self.__call(Method.ANSWER_CALLBACK_QUERY, json={"callback_query_id": callback_id})
 
-    async def __send_file(self, method: Method, field: str, chat_id: int, attachment: Attachment, caption: str) -> None:
-        await self.__call(
-            method,
-            data={"chat_id": str(chat_id), "caption": caption, "parse_mode": PARSE_MODE},
-            files={field: (attachment.name, attachment.content)},
-        )
+    async def __send_file(self, method: Method, field: str, chat_id: int, attachment: Attachment, caption: str, keyboard: Keyboard | None = None) -> None:
+        data = {"chat_id": str(chat_id), "caption": caption, "parse_mode": PARSE_MODE}
+        if keyboard is not None:
+            data["reply_markup"] = json.dumps(keyboard.wire(), ensure_ascii=False)
+        await self.__call(method, data=data, files={field: (attachment.name, attachment.content)})
 
     async def send_photo(self, chat_id: int, photo: Attachment, caption: str) -> None:
         await self.__send_file(Method.SEND_PHOTO, "photo", chat_id, photo, caption)
 
-    async def send_document(self, chat_id: int, document: Attachment, caption: str) -> None:
-        await self.__send_file(Method.SEND_DOCUMENT, "document", chat_id, document, caption)
+    async def send_document(self, chat_id: int, document: Attachment, caption: str, keyboard: Keyboard | None = None) -> None:
+        await self.__send_file(Method.SEND_DOCUMENT, "document", chat_id, document, caption, keyboard)
 
 
 class Admin:

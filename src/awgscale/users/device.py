@@ -10,6 +10,8 @@ from awgscale.service.qr import qr_png
 
 from .conf import InterfaceBlock
 from .keys import public_of
+from awgscale.core.nodes import UserEntry
+
 from .models import DevicePayload, User
 from .settings import UsersSettings
 
@@ -63,7 +65,11 @@ class DeviceConfigs:
     def __init__(self, settings: UsersSettings) -> None:
         self.__settings = settings
 
-    def conf(self, user: User, block: InterfaceBlock, server_public: str) -> str:
+    def endpoint(self, entry: UserEntry) -> str:
+        """The name a device connects to: the home entry's, or the edges' (the same port, keys and masking)."""
+        return self.__settings.edge_host if entry is UserEntry.EU else self.__settings.endpoint
+
+    def conf(self, user: User, block: InterfaceBlock, server_public: str, entry: UserEntry = UserEntry.RU) -> str:
         settings = self.__settings
         values = block.values()
         lines = [
@@ -79,14 +85,14 @@ class DeviceConfigs:
             "[Peer]",
             f"PublicKey = {server_public}",
             f"PresharedKey = {user.preshared_key.get_secret_value()}",
-            f"Endpoint = {settings.endpoint}:{values.get('ListenPort', '')}",
+            f"Endpoint = {self.endpoint(entry)}:{values.get('ListenPort', '')}",
             "AllowedIPs = " + ", ".join(settings.client_allowed),
             f"PersistentKeepalive = {settings.keepalive}",
             "",
         ]
         return "\n".join(lines)
 
-    def uri(self, user: User, block: InterfaceBlock, server_public: str, conf: str) -> str:
+    def uri(self, user: User, block: InterfaceBlock, server_public: str, conf: str, entry: UserEntry = UserEntry.RU) -> str:
         """The vpn:// string the AmneziaVPN app imports: its JSON, compressed the
         way Qt does it (length, then zlib), base64 for URLs without padding."""
         settings = self.__settings
@@ -100,7 +106,7 @@ class DeviceConfigs:
             "client_priv_key": user.private_key.get_secret_value(),
             "psk_key": user.preshared_key.get_secret_value(),
             "config": conf,
-            "hostName": settings.endpoint,
+            "hostName": self.endpoint(entry),
             "mtu": values.get("MTU", DEFAULT_MTU),
             "persistent_keep_alive": str(settings.keepalive),      # the app reads it as text
             "port": int(values.get("ListenPort", "0")),
@@ -119,13 +125,15 @@ class DeviceConfigs:
             "description": settings.description,
             "dns1": dns,
             "dns2": dns,
-            "hostName": settings.endpoint,
+            "hostName": self.endpoint(entry),
         }
         raw = _compact(outer).encode()
         return URI_SCHEME + _unpadded(len(raw).to_bytes(LENGTH_BYTES, "big") + zlib.compress(raw))
 
-    def payload(self, user: User, block: InterfaceBlock) -> DevicePayload:
+    def payload(self, user: User, block: InterfaceBlock, entry: UserEntry = UserEntry.RU) -> DevicePayload:
         server_public = public_of(block.values()["PrivateKey"])
-        conf = self.conf(user, block, server_public)
-        uri = self.uri(user, block, server_public, conf)
-        return DevicePayload(name=user.name, conf=conf, uri=uri, conf_png=qr_png(conf), uri_png=qr_png(qr_frame(uri)))
+        conf = self.conf(user, block, server_public, entry)
+        uri = self.uri(user, block, server_public, conf, entry)
+        return DevicePayload(
+            name=user.name, conf=conf, uri=uri, conf_png=qr_png(conf), uri_png=qr_png(qr_frame(uri)), entry=entry, edge=bool(self.__settings.edge_host),
+        )

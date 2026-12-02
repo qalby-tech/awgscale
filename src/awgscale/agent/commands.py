@@ -14,7 +14,7 @@ from typing import Annotated, ClassVar, Literal, Self, Sequence, get_args, get_o
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, Strict, ValidationError
 
-from awgscale.core.nodes import NodeMode
+from awgscale.core.nodes import ExitRole, NodeMode, UserEntry
 from awgscale.core.patterns import EXIT_NAME_RE, HOST_RE, NAME_RE, URL_PATH_RE
 from awgscale.watch.conf import RouteMode
 
@@ -127,6 +127,8 @@ class Command(StrEnum):
     EXIT_UPDATE = "exit-update"
     EXIT_COUNTRY = "exit-country"
     EXIT_MODE = "exit-mode"
+    EXIT_ROLE = "exit-role"
+    EXIT_ROLE_SET = "exit-role-set"
     EXITS_AGENTS = "exits-agents"
     WEIGHTS_SET = "weights-set"
     COUNTRY_SET = "country-set"
@@ -318,6 +320,7 @@ class Qr(CommandRequest):
     command = Command.QR
 
     name: UserName = Field(description="Whose connection code")
+    entry: UserEntry | None = Field(default=None, description='Where the device connects: "ru" (the home entry, as when left out) or "eu" (the edges abroad)')
 
 
 class Diag(CommandRequest):
@@ -498,6 +501,20 @@ class ExitMode(CommandRequest):
     mode: NodeMode = Field(description="The mode its node agent is to run in: observe or apply")
 
 
+class ExitRoleStart(CommandRequest):
+    command = Command.EXIT_ROLE
+
+    index: ExitIndex = Field(description="Number of the exit")
+    role: ExitRole = Field(description="What the server is to be: exit, or edge (an exit that is also an entry abroad)")
+
+
+class ExitRoleSet(CommandRequest):
+    command = Command.EXIT_ROLE_SET
+
+    index: ExitIndex = Field(description="Number of the exit")
+    role: ExitRole = Field(description="Its role in the cascade's settings, as the exits service's job has got that far")
+
+
 class WeightsSet(CommandRequest):
     command = Command.WEIGHTS_SET
 
@@ -563,7 +580,7 @@ REQUESTS: dict[Command, type[CommandRequest]] = {
         State, Clients, DayTraffic, Traffic, Journal, Add, Remove, Expire, Qr, Diag, Suspend, UserExit, UgroupsGet, UgroupsSet, SpacesGet, SpacesSet,
         SitesGet, SitesSet, SitesRefresh, ModeSet, Check, Probe, BlockGet, BlockSet, BlockLists, DnsList, DnsAdd, DnsRemove,
         InviteList, InviteAdd, InviteRemove, InviteInfo, InviteRedeem, ExitsGet, ExitAdd, ExitAttach, ExitRename, ExitRemove,
-        ExitUpdate, ExitCountry, ExitMode, ExitsAgents, WeightsSet, CountrySet, AppMe, AppExits, AppOwners, AppExit, AppFilter,
+        ExitUpdate, ExitCountry, ExitMode, ExitRoleStart, ExitRoleSet, ExitsAgents, WeightsSet, CountrySet, AppMe, AppExits, AppOwners, AppExit, AppFilter,
         AppRoute,
         RuleRoutesSet,
         RulesGet,

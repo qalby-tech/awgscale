@@ -20,7 +20,7 @@ IFACE_RE = re.compile(
     """,
     re.VERBOSE,
 )
-JOB_KIND_FIELDS = ("weight", "reboot", "facts", "reboot_needed", "mode")       # what only some kinds of job have
+JOB_KIND_FIELDS = ("weight", "reboot", "facts", "reboot_needed", "mode", "role")       # what only some kinds of job have
 DEFAULT_SSH_PORT = 22
 MAX_PORT = 65535
 MIN_SHARE = 1
@@ -130,6 +130,7 @@ class JobKind(StrEnum):
     UPDATE = "update"
     CLEAN = "clean"
     MODE = "mode"
+    ROLE = "role"
 
 
 class JobState(StrEnum):
@@ -151,6 +152,10 @@ class StepKey(StrEnum):
     REBOOT = "reboot"
     CLEAN = "clean"
     NODE = "node"
+    EDGE_KEY = "edge-key"
+    ROLE = "role"
+    SYNC = "sync"
+    EDGE_KEY_GONE = "edge-key-gone"
 
 
 class StepState(StrEnum):
@@ -185,6 +190,7 @@ class Job(BaseModel):
     facts: str | None = Field(default=None, description="What the server said about itself")
     reboot_needed: bool | None = Field(default=None, description="update: the new kernel waits for a restart")
     mode: NodeMode | None = Field(default=None, description="mode: the mode the node agent is installed in anew")
+    role: ExitRole | None = Field(default=None, description="role: what the server is to be")
 
     @model_serializer(mode="wrap")
     def _without_other_kinds(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -216,6 +222,14 @@ class Adopted(BaseModel):
     ok: bool = Field(default=True, description="Always true: a refusal has another shape")
 
 
+class EdgeName(BaseModel):
+    """The name the users' configs for the edges point at, and where it points now."""
+
+    host: str = Field(default="", description="The edges' name (EXITS_EDGE_HOST); empty: none set, no config abroad is offered")
+    addresses: list[IPv4Address] | None = Field(default=None, description="Its A records as last resolved; None: no name, or it did not resolve")
+    port: int | None = Field(default=None, description="The users' UDP port, the same on the entry and on every edge; None when the users' file has none")
+
+
 class NodesAnswer(BaseModel):
     """Everything the panel shows about the exits as servers."""
 
@@ -224,6 +238,7 @@ class NodesAnswer(BaseModel):
     job: Job | None = Field(description="The last job, running or ended; None before the first")
     busy: bool = Field(description="A job runs now")
     key: str = Field(description="The line for an exit's authorized_keys")
+    edge: EdgeName = Field(default_factory=EdgeName, description="The edges' name and its A records")
 
 
 class AgentStatus(StrEnum):
@@ -291,6 +306,12 @@ class UpdateRequest(BaseModel):
 class ModeRequest(BaseModel):
     index: ExitIndex = Field(description="Number of the exit")
     mode: NodeMode = Field(description="The mode its node agent is to run in")
+    name: str = Field(default="", description="Name of the exit, for the job's record")
+
+
+class RoleRequest(BaseModel):
+    index: ExitIndex = Field(description="Number of the exit")
+    role: ExitRole = Field(description="What the server is to be: an exit, or an exit that is also an entry abroad")
     name: str = Field(default="", description="Name of the exit, for the job's record")
 
 

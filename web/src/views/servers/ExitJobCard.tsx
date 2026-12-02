@@ -9,6 +9,7 @@ const KINDS: Record<JobKind, string> = {
   [JobKind.Update]: "Обновление выхода",
   [JobKind.Clean]: "Уборка на удалённом выходе",
   [JobKind.Mode]: "Смена режима агента",
+  [JobKind.Role]: "Смена роли",
 };
 const OUTCOMES: Record<JobState, string> = {
   [JobState.Running]: " — идёт",

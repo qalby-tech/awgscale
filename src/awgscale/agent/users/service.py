@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Sequence
 
+from awgscale.core.nodes import ExitRole, UserEntry
+
 from ..commands import AUTO_EXIT, NO_TERM, Expire, Qr, Suspend, Switch, UgroupsGet, UserExit
 from ..errors import Refused, StoreDown
 from ..files import read_text
@@ -65,11 +67,26 @@ class UsersService:
             raise Refused("не удалось изменить срок: " + done.said[-SHOWN_REASON:])
         return TermSet(names=names, expires=term)
 
+    async def __has_edge(self) -> bool:
+        """Is an exit an entry abroad too (an edge) in the settings; with the store down, none is."""
+        try:
+            settings = await self.__cascade.load()
+        except StoreDown:
+            return False
+        return any(exit_.role is ExitRole.EDGE for exit_ in settings.exits)
+
     async def device_code(self, request: Qr) -> DeviceCode:
-        payload = await self.__users.config(request.name)
+        """The config, the vpn:// string and both QR pictures; for the home entry, or for the edges abroad. The answer says
+        whether the other is offered: an edge is in the settings and the users service has the edges' name."""
+        entry = request.entry or UserEntry.RU
+        has_edge = await self.__has_edge()
+        if entry is UserEntry.EU and not has_edge:
+            raise Refused("входа за границей нет")
+        payload = await self.__users.config(request.name, entry)
         if not payload:
             raise Refused("конфиг клиента не найден")
-        return DeviceCode(payload=payload)
+        offered = {"edge": True} if payload.get("edge") and has_edge else {}       # said only when there is another entry to offer
+        return DeviceCode(payload={key: value for key, value in payload.items() if key != "edge"} | offered)
 
     async def pause(self, request: Suspend) -> Paused:
         """Pause users, or let them through again. The key, the groups and the term stay."""

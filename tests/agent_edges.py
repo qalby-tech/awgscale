@@ -2273,7 +2273,7 @@ class Watch:
 
 
 class UsersGate:
-    async def config(self, name):
+    async def config(self, name, entry=None):
         return {"name": name, "conf": "[Interface]"}
 
 

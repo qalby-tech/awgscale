@@ -10,13 +10,13 @@ from ..cascade.models import MAX_EXITS, MAX_INDEX, MIN_INDEX, CascadeChanged, Ca
 from ..cascade.service import CascadeService
 from ..clients.exits import Registry
 from ..clients.http import ERROR_LENGTH
-from ..commands import AUTO_COUNTRY, ExitAdd, ExitAttach, ExitCountry, ExitMode, ExitRemove, ExitRename, ExitsAgents, ExitsGet, ExitUpdate
+from ..commands import AUTO_COUNTRY, ExitAdd, ExitAttach, ExitCountry, ExitMode, ExitRemove, ExitRoleSet, ExitRoleStart, ExitRename, ExitsAgents, ExitsGet, ExitUpdate
 from ..errors import Refused, StoreDown
 from ..payloads import decode
 from ..ports import CascadeStore, CountryFinder, ExitsGate, KeptPins, WorkingExits
 from ..shares import shares_with
 from ..iso_countries import country_in_name, is_country
-from .models import AddStarted, AgentsShown, CountryChanged, ExitChanged, NewServer, ModeStarted, ProvenExit, ServersShown, UpdateStarted, link_address, link_iface
+from .models import AddStarted, AgentsShown, CountryChanged, ExitChanged, NewServer, ModeStarted, ProvenExit, RoleStarted, ServersShown, UpdateStarted, link_address, link_iface
 
 log = logging.getLogger("awgscale.agent")
 
@@ -236,6 +236,29 @@ class ExitServers:
         name = _name_of(index, settings)
         started = await self.__exits.mode(index, request.mode, name)
         return ModeStarted(index=index, name=name, mode=request.mode, already=not started)
+
+    async def set_role(self, request: ExitRoleStart) -> RoleStarted:
+        """An exit made an entry abroad too (an edge), or an exit only again: a job of the exits service, followed like any other.
+        The job itself writes the role into the settings (exit-role-set) once the server is ready for it."""
+        settings = await self.__stored()
+        index = _index_in(request.index, settings)
+        name = _name_of(index, settings)
+        await self.__exits.role(index, request.role, name)
+        return RoleStarted(index=index, name=name, role=request.role)
+
+    async def write_role(self, request: ExitRoleSet) -> ExitChanged:
+        """Called by the exits service's role job: the exit's role in the cascade's settings (the watch service puts the
+        entry's rules for an edge's link in from it)."""
+        names: dict[str, str] = {}
+
+        def with_role(old: CascadeSettings) -> dict[str, Any]:
+            index = _index_in(request.index, old)
+            names["name"] = _name_of(index, old)
+            exits = tuple(exit_.model_copy(update={"role": request.role}) if exit_.index == index else exit_ for exit_ in old.exits)
+            return old.model_copy(update={"exits": exits}).wire()
+
+        changed = await self.__cascade.change(with_role)
+        return ExitChanged(changed=changed, name=names["name"], index=int(request.index))
 
     async def agents(self, _request: ExitsAgents) -> AgentsShown:
         """Every exit's node agent, as the exits service and control know it."""

@@ -12,7 +12,7 @@ from typing import Any, Mapping, Protocol, Sequence
 
 from pydantic import SecretStr
 
-from awgscale.core.nodes import NodeMode
+from awgscale.core.nodes import ExitRole, NodeMode, UserEntry
 from awgscale.exits.models import AgentsAnswer
 from awgscale.watch.models import Status as WatchState
 
@@ -144,8 +144,9 @@ class UsersGate(Protocol):
         """A new term from now for these users (None: no term)."""
         ...
 
-    async def config(self, name: str) -> dict[str, Any] | None:
-        """What the device needs to connect, as the page reads it; None when there is no such user or the service is away."""
+    async def config(self, name: str, entry: UserEntry = UserEntry.RU) -> dict[str, Any] | None:
+        """What the device needs to connect (to the home entry or the edges), as the page reads it; None when there is no such user
+        or the service is away."""
         ...
 
 
@@ -226,6 +227,10 @@ class ExitsGate(Protocol):
     async def mode(self, index: int, mode: NodeMode, name: str) -> bool:
         """Begins the job that installs the exit's node agent in this mode. → was one begun (false: it runs in it
         already). Refused, in the service's words or ours."""
+        ...
+
+    async def role(self, index: int, role: ExitRole, name: str) -> None:
+        """Begins the job that makes the exit an edge, or an exit only again. Refused, in the service's words or ours."""
         ...
 
     async def agents(self) -> AgentsAnswer:

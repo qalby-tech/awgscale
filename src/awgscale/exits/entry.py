@@ -5,6 +5,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import SecretStr
+
 from awgscale.core.ashell import AsyncRunner
 from awgscale.core.files import PRIVATE_FILE_MODE
 from awgscale.core.links import LinkPlan
@@ -18,6 +20,8 @@ PUBLIC_MARK = "PUB "
 PRESHARED_MARK = "PSK "
 PARAM_MARK = "PARAM "
 PING_TIMEOUT = 10.0
+USERS_KEY = "PrivateKey"
+USERS_PORT = "ListenPort"
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +84,30 @@ class EntryLinks:
         except OSError:
             pass
         return ""
+
+    def __users_value(self, name: str) -> str | None:
+        """One key of the [Interface] of the users' tunnel file (`PrivateKey = …`); None without the file or the key."""
+        try:
+            lines = self.__settings.users_tunnel_file.read_text().splitlines()
+        except OSError:
+            return None
+        for line in lines:
+            key, equals, value = line.partition("=")
+            if equals and key.strip() == name and value.strip():
+                return value.strip()
+        return None
+
+    def users_private_key(self) -> SecretStr:
+        """The users' server key, for an edge. Raises Failed; the key itself is never in what is said."""
+        found = self.__users_value(USERS_KEY)
+        if found is None or len(found) != KEY_LENGTH:
+            raise Failed(f"ключа сервера пользователей в {self.__settings.users_tunnel_file.name} нет")
+        return SecretStr(found)
+
+    def users_port(self) -> int | None:
+        """The users' UDP port; None when the file does not say it."""
+        found = self.__users_value(USERS_PORT)
+        return int(found) if found and found.isdigit() else None
 
     def render(self, plan: LinkPlan, address: str, private: str, side: ExitSide) -> str:
         lines = ["[Interface]", f"PrivateKey = {private}", f"Address = {plan.entry_address}/32", "MTU = 1280", "Table = off", *side.params]

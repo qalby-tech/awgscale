@@ -10,15 +10,17 @@ from pydantic import SecretStr
 
 from awgscale.core.clock import utc_now
 from awgscale.core.links import LinkPlan
+from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.service.errors import Refused
 
 from .agents import agent_of
 from .control import ControlDoor
+from .edge import EdgeLookup
 from .entry import EntryLinks
 from .errors import Failed
 from .models import (
-    AddRequest, Adopted, AdoptRequest, AgentsAnswer, Job, JobKind, JobState, Moded, ModeRequest, Node, NodesAnswer, Removed, RemoveRequest, Started, Step,
-    StepKey, StepState, UpdateRequest,
+    AddRequest, Adopted, AdoptRequest, AgentsAnswer, Job, JobKind, JobState, Moded, ModeRequest, Node, NodesAnswer, Removed, RemoveRequest, RoleRequest, Started,
+    Step, StepKey, StepState, UpdateRequest,
 )
 from .registry import Registry
 from .settings import ExitsSettings
@@ -41,6 +43,7 @@ class ExitsService:
         entry: EntryLinks,
         steps: JobSteps,
         control: ControlDoor,
+        edge: EdgeLookup,
         clock: Clock = utc_now,
     ) -> None:
         self.__settings = settings
@@ -49,6 +52,7 @@ class ExitsService:
         self.__entry = entry
         self.__steps = steps
         self.__control = control
+        self.__edge = edge
         self.__clock = clock
         self.__busy = asyncio.Lock()           # held while a job runs
         self.__current: Job | None = None
@@ -190,8 +194,30 @@ class ExitsService:
             raise Refused("этот выход настроен вручную — агента узла на нём нет")
         if node.node_mode is request.mode:
             return Moded(started=False)
+        if node.exit_role is ExitRole.EDGE and request.mode is not NodeMode.APPLY:
+            raise Refused("это вход за границей: его агент только применяет — сначала верните ему роль выхода")
         await self.__start(JobKind.MODE, request.index, node.model_copy(update={"node_mode": request.mode}), name=request.name, mode=request.mode)
         return Moded(started=True)
+
+    async def set_role(self, request: RoleRequest) -> Started:
+        """An exit made an entry abroad too (an edge), or an exit only again. Started even when the record names the role
+        already: a job that stopped half way is finished so, every step of it can be run again."""
+        node = await self.__registry.node(request.index)
+        if not node:
+            raise Refused("такого выхода в записях нет")
+        if not node.managed:
+            raise Refused("этот выход настроен вручную — сервис на него не заходит")
+        if node.mode is not NodeMode.APPLY:
+            raise Refused("агент узла этого выхода только наблюдает — сначала переведите его в режим «применение»")
+        if request.role is ExitRole.EDGE and not self.__settings.edge_host:
+            raise Refused("имя для входа за границей не задано (EXITS_EDGE_HOST)")
+        if request.role is ExitRole.EDGE:
+            try:
+                self.__entry.users_private_key()            # refused now rather than half way through the job
+            except Failed as e:
+                raise Refused(str(e)) from None
+        await self.__start(JobKind.ROLE, request.index, node, name=request.name, role=request.role)
+        return Started()
 
     async def agents(self) -> AgentsAnswer:
         """Every exit's node agent: the mode recorded here, and what control knows. Control away: the records alone, and why."""
@@ -247,4 +273,5 @@ class ExitsService:
             job=job,
             busy=self.busy,
             key=await self.__ssh.authorized_line(),
+            edge=await self.__edge.name(self.__entry.users_port()),
         )

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, SecretStr, field_serializer
 
-from awgscale.core.nodes import NodeMode
-from awgscale.exits.models import AgentsAnswer, Job, Moded, Node
+from awgscale.core.nodes import ExitRole, NodeMode
+from awgscale.exits.models import AgentsAnswer, EdgeName, Job, Moded, Node, Started
 
 from .http import Method, ServiceClient
 
@@ -16,6 +16,7 @@ class Registry(BaseModel):
     job: Job | None = Field(default=None, description="The job that runs, or the last one")
     busy: bool = Field(default=False, description="A job is running")
     key: str = Field(default="", description="The line to put on a server by hand, when no password is given")
+    edge: EdgeName = Field(default_factory=EdgeName, description="The edges' name and its A records")
 
 
 class AddBody(BaseModel):
@@ -50,6 +51,12 @@ class ModeBody(BaseModel):
     name: str = Field(default="", description="Its name")
 
 
+class RoleBody(BaseModel):
+    index: int = Field(description="Number of the exit")
+    role: ExitRole = Field(description="What the server is to be")
+    name: str = Field(default="", description="Its name")
+
+
 class ExitsClient:
     def __init__(self, client: ServiceClient) -> None:
         self.__client = client
@@ -70,6 +77,10 @@ class ExitsClient:
     async def mode(self, body: ModeBody, timeout: float = 40) -> Moded:
         """Begins the job that installs the exit's node agent in another mode, unless it runs in it already."""
         return Moded.model_validate(await self.__client.ask(Method.POST, "/v1/mode", body, timeout=timeout))
+
+    async def role(self, body: RoleBody, timeout: float = 40) -> Started:
+        """Begins the job that makes the exit an edge, or an exit only again."""
+        return Started.model_validate(await self.__client.ask(Method.POST, "/v1/role", body, timeout=timeout))
 
     async def agents(self, timeout: float = 30) -> AgentsAnswer:
         return AgentsAnswer.model_validate(await self.__client.ask(Method.GET, "/v1/agents", timeout=timeout))

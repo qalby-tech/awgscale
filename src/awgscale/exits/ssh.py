@@ -108,6 +108,15 @@ class Ssh:
         if not answer.ok:
             raise Failed(f"файл {os.path.basename(path)} не доставлен на сервер")
 
+    async def send_secret(self, target: Target, secret: SecretStr, path: str) -> None:
+        """A secret into a root-only file (0600): it goes on the standard input, never on a command line,
+        and is written beside the file and moved into place, so nobody ever reads half of it."""
+        quoted = shlex.quote(path)
+        command = f"umask 077 && mkdir -p $(dirname {quoted}) && cat > {quoted}.new && chmod 600 {quoted}.new && mv -f {quoted}.new {quoted}"
+        answer = await self.__run([*self.__base(target), command], secret.get_secret_value() + "\n", FILE_TIMEOUT)
+        if not answer.ok:
+            raise Failed(f"файл {os.path.basename(path)} не доставлен на сервер")
+
     async def stream(self, target: Target, local: Path, command: str, timeout: float) -> Result:
         """`command` on the exit, its input the file `local` read from disk as it goes: an image is far too big to be
         held in this process's memory. Never raises for the command; Failed when the file or ssh cannot be opened."""

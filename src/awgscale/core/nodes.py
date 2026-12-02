@@ -18,3 +18,10 @@ class ExitRole(StrEnum):
 
     EXIT = "exit"
     EDGE = "edge"
+
+
+class UserEntry(StrEnum):
+    """Where a user's device connects: the home entry, or the edges abroad (the same config, another endpoint)."""
+
+    RU = "ru"
+    EU = "eu"

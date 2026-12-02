@@ -3,16 +3,19 @@
 /** The entry server and every exit, one row each. */
 import { countryName } from "@/lib/countries";
 import { ago, fmtBps, hostOf, num } from "@/lib/format";
-import { ExitState, type Exit, type PanelState, type ServerFacts, type Speed } from "@/lib/types";
+import { ExitRole, ExitState, type Exit, type PanelState, type ServerFacts, type Speed } from "@/lib/types";
 import { exitsOf, nowOf, usersOf } from "@/store/core";
-import { exitAgent, exitCountry, exitItems, openAgent, openShares, sharesOf, useExits } from "@/store/exits";
+import { exitAgent, exitCountry, exitItems, exitRole, openAgent, openShares, sharesOf, useExits } from "@/store/exits";
 import { Dot, DotKind, IconButton } from "@/ui/controls";
 import { IconName } from "@/ui/Icon";
 import { menuButton } from "@/ui/menu";
 
 import { isBad, STATUS_DOT, STATUS_TEXT } from "./agent";
+import { ROLES } from "./RoleForm";
 
-const COLUMNS = ["Сервер", "Статус", "Агент", "Адрес", "Доля", "Пользователи", "Трафик", "Связь"] as const;
+const ROLE_TEXT: Record<ExitRole, string> = Object.fromEntries(ROLES) as Record<ExitRole, string>;
+
+const COLUMNS = ["Сервер", "Роль", "Статус", "Агент", "Адрес", "Доля", "Пользователи", "Трафик", "Связь"] as const;
 const NUMERIC_COLUMNS: ReadonlySet<string> = new Set(["Доля", "Пользователи"]);
 
 const traffic = (speed: Speed): string => "↓ " + fmtBps(speed.down_bps) + "  ↑ " + fmtBps(speed.up_bps);
@@ -43,6 +46,7 @@ function EntryRow({ state }: { state: PanelState }) {
         <span className="uname">Вход</span>
         <small>{factsOf(entry)}</small>
       </td>
+      <td className="muted">—</td>
       <td>
         <Health
           ok={!state.stale && entry.client_if_up !== false}
@@ -78,6 +82,18 @@ function ExitCountry({ index }: { index: number }) {
         {country.toUpperCase()}
       </span>
     </>
+  );
+}
+
+/** An exit only, or an entry abroad too. */
+function RoleCell({ index }: { index: number }) {
+  const role = useExits(state => exitRole(state.registry, index));
+  return (
+    <td>
+      <span className={"role-chip" + (role === ExitRole.Edge ? " edge" : "")} data-k={"r:" + index}>
+        {ROLE_TEXT[role]}
+      </span>
+    </td>
   );
 }
 
@@ -119,6 +135,7 @@ function ExitRow({ exit, percent, alone, now }: ExitRowProps) {
         <ExitCountry index={exit.index} />
         {exit.sys && up ? <small>{factsOf(exit.sys)}</small> : null}
       </td>
+      <RoleCell index={exit.index} />
       <td>
         <Health ok={up} good="работает" bad="недоступен" />
       </td>

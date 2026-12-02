@@ -52,6 +52,8 @@ def fresh():
                 "exit": ex, "pin": None, "online": on, "down_bps": float(dn), "up_bps": float(up)} for n, o, on, ex, rx, tx, dn, up, d in users]
     return {
         "clients": clients, "weights": {1: 2, 3: 1}, "countries": {"1": "nl", "3": None}, "exits_down": [], "next_ip": 20, "pending": [],
+        # the role of each exit (exit or edge), the edges' name and its A records ({"set": {"edge_host": "eu.vpn.example", "edge_addresses": [...]}})
+        "roles": {"1": "exit", "3": "exit"}, "edge_host": "", "edge_addresses": None,
         # the node agents on the exits: exit1-nl observes and would change two things; exit2-nl was set up by hand and has none
         "agents": {"1": {"index": 1, "managed": True, "mode": "observe", "status": "observe", "version": "3f9c2a71b0de", "applied": "8e41d07c5a92", "reported": now - 40, "error": None,
                          "handshake_age_seconds": 25.0, "received_bytes": 81234567, "sent_bytes": 12345678, "load": 0.18, "stats_answers": True,
@@ -347,6 +349,20 @@ def post(path, d):
                          "mode": d["mode"], "steps": [{"key": "login", "title": "Вход на сервер", "state": "done"}, {"key": "node", "title": "Агент узла", "state": "done"}]}
         jadd(f"Начата смена режима агента выхода {name}: " + ("применение" if applying else "наблюдение"))
         return 200, {"ok": True, "index": d["index"], "name": name, "mode": d["mode"], "already": False}
+    if path == "/api/exits/role":
+        # the job: the users' key onto the server, the role, the agent synced — done at once in the stand-in
+        if d.get("role") not in ("exit", "edge") or d.get("index") not in S["weights"]:
+            return 400, {"ok": False, "error": "роль выхода: exit или edge"}
+        if d["index"] != 1:
+            return 400, {"ok": False, "error": "этот выход настроен вручную — сервис на него не заходит"}
+        name = "exit1-nl"
+        S["roles"][str(d["index"])] = d["role"]
+        steps = [["login", "Вход на сервер"], ["edge-key", "Ключ сервера"], ["role", "Роль"], ["sync", "Агент узла"], ["edge-key-gone", "Удаление ключа"]]
+        skipped = "edge-key-gone" if d["role"] == "edge" else "edge-key"
+        S["exit_job"] = {"id": "3", "kind": "role", "index": d["index"], "name": name, "address": "198.51.100.38", "state": "done", "error": None, "started": int(time.time()),
+                         "finished": int(time.time()), "role": d["role"], "steps": [{"key": key, "title": title, "state": "skip" if key == skipped else "done"} for key, title in steps]}
+        jadd(f"Начата смена роли выхода {name}: " + ("вход ЕС" if d["role"] == "edge" else "выход"))
+        return 200, {"ok": True, "index": d["index"], "name": name, "role": d["role"]}
     if path in ("/api/exits/rename", "/api/exits/remove", "/api/exits/update"):
         if d.get("index") not in S["weights"]:
             return 400, {"ok": False, "error": "нет такого выхода"}
@@ -642,8 +658,13 @@ def route_rule(rule, route, groups=None):
 
 def get(path, q, names=()):
     if path == "/api/exits":
-        return 200, {"ok": True, "nodes": {"1": {"address": "198.51.100.38", "managed": True}, "3": {"address": "198.51.100.163", "managed": False}},
-                     "job": S.get("exit_job"), "busy": False, "key": "ssh-ed25519 AAAA vpn-entry-exits", "countries": dict(S["countries"]), "stored": dict(S["countries"])}
+        edge = {"edge": {"host": S["edge_host"], "addresses": S["edge_addresses"], "port": 58728}} if S["edge_host"] else {}
+        nodes = {"1": {"address": "198.51.100.38", "managed": True}, "3": {"address": "198.51.100.163", "managed": False}}
+        for index, role in S["roles"].items():
+            if role == "edge":
+                nodes[index]["role"] = role
+        return 200, {"ok": True, "nodes": nodes, "job": S.get("exit_job"), "busy": False, "key": "ssh-ed25519 AAAA vpn-entry-exits", "countries": dict(S["countries"]),
+                     "stored": dict(S["countries"]), **edge}
     if path == "/api/exits/agents":
         return 200, {"ok": True, "agents": json.loads(json.dumps(S["agents"])), "control": None}
     if path == "/api/state":
@@ -697,7 +718,13 @@ def get(path, q, names=()):
         if m.group(1) not in known():
             return 404, {"ok": False, "error": "такого пользователя нет"}
         px = QR_PX
-        return 200, {"ok": True, "name": m.group(1), "uri": "vpn://" + "A" * 80, "uri_png": px, "conf": "[Interface]\nPrivateKey = test\n", "conf_png": px}
+        edge = S["edge_host"] and "edge" in S["roles"].values()
+        if q.get("entry") == "eu":
+            if not edge:
+                return 400, {"ok": False, "error": "входа за границей нет"}
+            return 200, {"ok": True, "name": m.group(1), "uri": "vpn://" + "E" * 80, "uri_png": px, "conf": "[Interface]\nPrivateKey = test\n\n[Peer]\nEndpoint = " + S["edge_host"] + ":58728\n",
+                         "conf_png": px, "entry": "eu", "edge": True}
+        return 200, {"ok": True, "name": m.group(1), "uri": "vpn://" + "A" * 80, "uri_png": px, "conf": "[Interface]\nPrivateKey = test\n", "conf_png": px, **({"edge": True} if edge else {})}
     return 404, {"ok": False, "error": "not found"}
 
 

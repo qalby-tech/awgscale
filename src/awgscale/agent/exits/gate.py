@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from pydantic import SecretStr
 
-from awgscale.core.nodes import NodeMode
+from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.exits.models import AgentsAnswer
 
-from ..clients.exits import AddBody, ExitsClient, ModeBody, Registry, RemoveBody, UpdateBody
+from ..clients.exits import AddBody, ExitsClient, ModeBody, Registry, RemoveBody, RoleBody, UpdateBody
 from ..clients.http import ServiceDown, ServiceRefused
 from ..errors import Refused
 from ..ports import Outcome
@@ -71,6 +71,14 @@ class ExitsService:
         except ServiceDown as e:
             raise Refused(_away(e)) from None
         return moded.started
+
+    async def role(self, index: int, role: ExitRole, name: str) -> None:
+        try:
+            await self.__client.role(RoleBody(index=index, role=role, name=name), JOB_TIMEOUT)
+        except ServiceRefused as e:
+            raise Refused(str(e)) from None
+        except ServiceDown as e:
+            raise Refused(_away(e)) from None
 
     async def agents(self) -> AgentsAnswer:
         try:

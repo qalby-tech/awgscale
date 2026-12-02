@@ -5,10 +5,11 @@ from functools import lru_cache
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from awgscale.core.nodes import NodeMode
+from awgscale.core.patterns import HOST_RE
 
 PACKAGE_REMOTE = Path(__file__).parent / "remote"
 
@@ -49,11 +50,23 @@ class ExitsSettings(BaseSettings):
     )
     node_report_seconds: float = Field(default=90, gt=0, description="How long a node just installed has to report to control before the step fails")
     node_silent_seconds: float = Field(default=180, gt=0, description="A node whose last report is older than this is shown as silent (it reports every minute)")
+    edge_host: str = Field(
+        default="",
+        description="The name the users' configs abroad point at (A records: the edges' addresses); empty: no config abroad is offered",
+    )
+    edge_lookup_seconds: float = Field(default=60, gt=0, description="How long the edges' name as resolved is shown before it is resolved again")
     node_sync_seconds: float = Field(
         default=300,
         gt=0,
         description="How long an update waits for a node that applies to report the state control compiled (a firewall change is tried for two minutes first)",
     )
+
+    @field_validator("edge_host")
+    @classmethod
+    def host_or_none(cls, value: str) -> str:
+        if value and not HOST_RE.match(value):
+            raise ValueError("EXITS_EDGE_HOST: a DNS name in lower case, or nothing")
+        return value
 
     @property
     def key_file(self) -> Path:

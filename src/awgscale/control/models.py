@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, SerializerFunctionWrapHandler, field_serializer, model_serializer
 
 from awgscale.core.links import EXIT_LINK_IFACE, MAX_EXIT_INDEX
-from awgscale.core.nodes import NodeMode
+from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.exits.entry import KEY_LENGTH
 
 SCHEMA = 1                      # the shape of NodeState; a node refuses a schema it does not know
@@ -33,6 +33,9 @@ class NodeRole(StrEnum):
     EXIT = "exit"
     EDGE = "edge"
     ENTRY_HOME = "entry-home"
+
+
+ROLE_OF = {ExitRole.EXIT: NodeRole.EXIT, ExitRole.EDGE: NodeRole.EDGE}      # what a server's record says → what control compiles
 
 
 class Protocol(StrEnum):

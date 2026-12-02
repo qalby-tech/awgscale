@@ -234,6 +234,12 @@ class NewPath:
                     raise errors.Refused(said)
                 return w.mode_starts
 
+            async def role(self, index, role, name):
+                w.asked.append(("exits", "role", index, role.value, name))
+                done, said = w.exits_answer()
+                if not done:
+                    raise errors.Refused(said)
+
             async def agents(self):
                 w.asked.append(("exits", "agents"))
                 done, said = w.exits_answer()
@@ -285,6 +291,8 @@ class NewPath:
             dispatcher.register(Command.EXIT_UPDATE, Handled(service.update, journal))
             dispatcher.register(Command.EXIT_COUNTRY, Handled(service.set_country, journal))
             dispatcher.register(Command.EXIT_MODE, Handled(service.set_mode, journal))
+            dispatcher.register(Command.EXIT_ROLE, Handled(service.set_role, journal))
+            dispatcher.register(Command.EXIT_ROLE_SET, Handled(service.write_role, journal))
             dispatcher.register(Command.EXITS_AGENTS, Handled(service.agents))
             return dispatcher
         self.dispatcher = LOOP.run_until_complete(make())
@@ -916,7 +924,36 @@ def t_mode_and_agents():
     ok(path.ask(["exits-agents"]) == {"ok": False, "error": "сервис выходов не отвечает"}, "сервис выходов не отвечает — так и сказано")
 
 
+def t_role():
+    print("\n— роль выхода: выход или вход за границей (edge)")
+    world = World("role")
+    path = NewPath(world)
+    answer = path.ask(["exit-role", "1", "edge"])
+    ok(answer == {"ok": True, "index": 1, "name": "exit1-nl", "role": "edge"} and world.asked == [("exits", "role", 1, "edge", "exit1-nl")]
+       and world.journal()[-1]["text"] == "Начата смена роли выхода exit1-nl: вход ЕС" and "edge" not in json.dumps(world.cascade),
+       "смена роли: сервису выходов — номер, роль, имя; настройки не тронуты (их пишет сама операция); в журнале строка", [answer, world.asked, world.journal()])
+    world.exits_refuse = "агент узла этого выхода только наблюдает"
+    answer = path.ask(["exit-role", "1", "edge"])
+    ok(answer == {"ok": False, "error": "агент узла этого выхода только наблюдает"}, "отказ сервиса выходов — его словами", answer)
+    world.exits_refuse = None
+    ok(path.ask(["exit-role", "9", "edge"])["error"] == "нет такого выхода" and parse(["exit-role", "1", "entry"]) is None, "нет такого выхода; роль не из двух — не команда")
+    world.lines.clear()
+    answer = path.ask(["exit-role-set", "1", "edge"])
+    roles = {exit_["index"]: exit_.get("role") for exit_ in world.cascade["exits"]}
+    ok(answer["ok"] is True and roles == {1: "edge", 3: None} and "1:awgk1:10.77.1.2:exit1-nl:" in open(world.conf).read() and ":edge" in open(world.conf).read()
+       and world.journal()[-1]["text"] == "Выход exit1-nl: роль в каскаде — вход ЕС", "роль записана в настройки каскада и в cascade.conf (шестое поле :edge), в журнале строка", [answer, world.cascade, world.journal()])
+    world.lines.clear()
+    answer = path.ask(["exit-role-set", "1", "edge"])
+    ok(answer["ok"] is True and answer.get("already") is True and world.journal() == [], "та же роль ещё раз — ничего не меняется, в журнале ничего", [answer, world.journal()])
+    path.ask(["exit-role-set", "1", "exit"])
+    ok("role" not in json.dumps(world.cascade) and ":edge" not in open(world.conf).read(), "обратно в выход: в настройках роли нет, строка выхода как прежде", world.cascade)
+    world.registry = lambda: {"nodes": {}, "job": None, "busy": False, "key": "k", "edge": {"host": "eu.vpn.example.net", "addresses": ["45.10.20.10"], "port": 51820}}
+    shown = path.ask(["exits-get"])
+    ok(shown.get("edge") == {"host": "eu.vpn.example.net", "addresses": ["45.10.20.10"], "port": 51820}, "exits-get: имя входа за границей и куда оно указывает — странице как есть", shown)
+
+
 def main():
+    t_role()
     t_mode_and_agents()
     t_commands()
     t_numbers_and_shares()

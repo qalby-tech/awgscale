@@ -7,8 +7,10 @@ import { create } from "zustand";
 
 import { api, ApiError, post } from "@/lib/api";
 import {
+  ExitRole,
   JobState,
   NodeMode,
+  Route,
   type Exit,
   type ExitAgent,
   type ExitAgents,
@@ -18,7 +20,7 @@ import {
 import type { MenuItem } from "@/ui/menu";
 import { fail, toast } from "@/ui/toast";
 
-import { isLocked, Lock, refreshState, withLock } from "./core";
+import { isLocked, Lock, navigate, refreshState, withLock } from "./core";
 
 interface ExitsState {
   registry: ExitsRegistry | null;
@@ -26,6 +28,8 @@ interface ExitsState {
   agents: ExitAgents | null;
   /** The exit whose agent form is open. */
   agentOpen: number | null;
+  /** The exit whose role form is open. */
+  roleOpen: number | null;
   /** The «new exit» form is open (the map opens it too). */
   formOpen: boolean;
   sharesOpen: boolean;
@@ -35,6 +39,7 @@ export const useExits = create<ExitsState>(() => ({
   registry: null,
   agents: null,
   agentOpen: null,
+  roleOpen: null,
   formOpen: false,
   sharesOpen: false,
 }));
@@ -65,6 +70,13 @@ export async function loadAgents(): Promise<void> {
 }
 
 export const openAgent = (index: number | null): void => set({ agentOpen: index });
+export const openRole = (index: number | null): void => set({ roleOpen: index });
+
+/** The role form is on the page of the servers: the map's menu goes there with it. */
+function showRole(index: number): void {
+  openRole(index);
+  navigate(Route.Servers);
+}
 
 export const exitAgent = (agents: ExitAgents | null, index: number): ExitAgent | null =>
   agents?.agents?.[index] ?? null;
@@ -77,11 +89,23 @@ export function setExitMode(exit: Exit, mode: NodeMode): void {
     .finally(() => void loadAgents());
 }
 
+/** An exit made an entry abroad too, or an exit only again: a job of the exits service, shown like any other. */
+export function setExitRole(exit: Exit, role: ExitRole): void {
+  exitCall("/api/exits/role", { index: exit.index, role }, exit.name + ": смена роли начата")
+    .then(started => {
+      if (started) openRole(null);
+    })
+    .catch(fail);
+}
+
 export const openExitForm = (open: boolean): void => set({ formOpen: open });
 export const openShares = (open: boolean): void => set({ sharesOpen: open });
 
 export const exitNode = (registry: ExitsRegistry | null, index: number): ExitNode | null =>
   registry?.nodes?.[index] ?? null;
+/** What the server behind an exit is; a record from before the roles is an exit. */
+export const exitRole = (registry: ExitsRegistry | null, index: number): ExitRole =>
+  exitNode(registry, index)?.role ?? ExitRole.Exit;
 /** Where an exit is (ISO 3166 code, lower case); null while the server does not know. */
 export const exitCountry = (registry: ExitsRegistry | null, index: number): string | null =>
   registry?.countries?.[index] ?? null;
@@ -221,6 +245,7 @@ export function exitItems(exit: Exit): MenuItem[] {
     { label: "Страна", run: () => void setExitCountry(exit) },
     ...(managed
       ? [
+          { label: "Роль", run: () => showRole(exit.index) },
           { label: "Обновить", sub: "пакеты и настройки", run: () => updateExit(exit, false) },
           { label: "Обновить и перезагрузить", run: () => updateExit(exit, true) },
         ]

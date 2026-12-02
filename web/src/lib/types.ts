@@ -260,11 +260,20 @@ export enum CodeTab {
   Diag = "diag",
 }
 
+/** Where a user's device connects: the home entry, or the edges abroad. */
+export enum UserEntry {
+  Ru = "ru",
+  Eu = "eu",
+}
+
 export interface CodeData {
   uri?: string;
   uri_png?: string;
   conf?: string;
   conf_png?: string;
+  entry?: UserEntry;
+  /** A config abroad is offered: an exit is an edge and the edges' name is set. */
+  edge?: boolean;
 }
 
 export enum DiagState {
@@ -305,6 +314,7 @@ export enum JobKind {
   Update = "update",
   Clean = "clean",
   Mode = "mode",
+  Role = "role",
 }
 export enum JobState {
   Running = "running",
@@ -326,6 +336,7 @@ export interface JobStep {
 
 export interface ExitJob {
   kind: JobKind;
+  index?: number;
   state: JobState;
   name?: string;
   address?: string;
@@ -335,8 +346,25 @@ export interface ExitJob {
   reboot_needed?: boolean;
 }
 
+/** What a server behind an exit is: an exit only, or an exit that is also an entry abroad. */
+export enum ExitRole {
+  Exit = "exit",
+  Edge = "edge",
+}
+
 export interface ExitNode {
   managed?: boolean;
+  address?: string;
+  /** Absent in a record from before the roles: an exit. */
+  role?: ExitRole;
+}
+
+/** The edges' name, where its A records point, and the users' port. */
+export interface EdgeName {
+  host: string;
+  /** null: no name, or it does not resolve. */
+  addresses: string[] | null;
+  port: number | null;
 }
 
 export interface ExitsRegistry {
@@ -346,6 +374,7 @@ export interface ExitsRegistry {
   countries?: Record<string, string | null>;
   /** The country stored for each exit (found by its address or set by the admin); null: only guessed from its name. */
   stored?: Record<string, string | null>;
+  edge?: EdgeName;
 }
 
 // ── the node agents on the exits ─────────────────────────────────────────────

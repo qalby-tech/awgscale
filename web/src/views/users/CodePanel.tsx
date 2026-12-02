@@ -4,7 +4,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 import { ddmm } from "@/lib/format";
-import { CodeTab, DiagState, type Client } from "@/lib/types";
+import { CodeTab, DiagState, UserEntry, type Client } from "@/lib/types";
 import {
   closeCode,
   closeInvite,
@@ -14,6 +14,7 @@ import {
   makeInvite,
   runDiag,
   setInviteChoice,
+  showCodeEntry,
   showCodeTab,
   type CodeView,
   type Diag,
@@ -30,6 +31,10 @@ const TABS: ReadonlyArray<readonly [CodeTab, string]> = [
   [CodeTab.Vpn, "AmneziaVPN"],
   [CodeTab.Wg, "AmneziaWG"],
   [CodeTab.Diag, "Проверка"],
+];
+const ENTRIES: ReadonlyArray<readonly [UserEntry, string]> = [
+  [UserEntry.Ru, "Россия"],
+  [UserEntry.Eu, "Заграница"],
 ];
 const APP_NAMES: Record<CodeTab, string> = Object.fromEntries(TABS) as Record<CodeTab, string>;
 const DIAG_DOTS: Record<DiagState, DotKind> = {
@@ -81,14 +86,32 @@ function DiagView({ name, diag }: { name: string; diag: Diag | null }) {
   );
 }
 
+/** Where the config connects: shown only while a config abroad is offered. */
+function EntryChoice({ code }: { code: CodeView }) {
+  if (!code.edge) return null;
+  return (
+    <div className="code-entry">
+      <span className="agent-label">Вход</span>
+      <div className="seg mode" id="codeEntry" role="group" aria-label="Вход">
+        {ENTRIES.map(([entry, text]) => (
+          <button key={entry} type="button" aria-pressed={code.entry === entry} onClick={() => showCodeEntry(entry)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CodeBody({ code }: { code: CodeView }) {
   const uriField = useRef<HTMLInputElement>(null);
   const data = code.data;
   const png = data && (code.tab === CodeTab.Vpn ? data.uri_png : data.conf_png);
   return (
     <>
+      <EntryChoice code={code} />
       {png ? (
-        <QrCode key={code.tab} png={png} app={APP_NAMES[code.tab]} />
+        <QrCode key={code.tab + code.entry} png={png} app={APP_NAMES[code.tab]} />
       ) : (
         <div className="qr-ph">
           <Icon name={IconName.Qr} size={32} stroke={1.5} />

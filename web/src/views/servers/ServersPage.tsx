@@ -7,6 +7,7 @@ import { exitAgent, jobRunning, loadAgents, loadExits, openExitForm, useExits } 
 import { PageHead } from "@/ui/PageHead";
 
 import { AgentForm } from "./AgentForm";
+import { RoleForm } from "./RoleForm";
 import { AddExitButton, ExitForm } from "./ExitForm";
 import { ExitJobCard, jobIsFresh } from "./ExitJobCard";
 import { ServersTable } from "./ServersTable";
@@ -23,6 +24,7 @@ export function ServersPage() {
   const sharesOpen = useExits(state => state.sharesOpen);
   const agents = useExits(state => state.agents);
   const agentOpen = useExits(state => state.agentOpen);
+  const roleOpen = useExits(state => state.roleOpen);
   const [opened] = useState(tick);
   const [focusForm, setFocusForm] = useState(false);
   const running = useRef(false);
@@ -41,6 +43,7 @@ export function ServersPage() {
   const exits = exitsOf(state);
   const agentExit = exits.find(exit => exit.index === agentOpen) ?? null;
   const agent = agentExit ? exitAgent(agents, agentExit.index) : null;
+  const roleExit = exits.find(exit => exit.index === roleOpen) ?? null;
   const openFormFocused = () => {
     setFocusForm(true);
     openExitForm(true);
@@ -57,6 +60,9 @@ export function ServersPage() {
         {agentExit && agent ? (
           <AgentForm exit={agentExit} agent={agent} control={agents?.control ?? null} now={nowOf(state)} />
         ) : null}
+      </section>
+      <section className="card pad" id="exitRole" aria-label="Роль" hidden={!roleExit}>
+        {roleExit ? <RoleForm key={roleExit.index} exit={roleExit} /> : null}
       </section>
       <section className="card pad" id="exitJob" aria-label="Операция с выходом" hidden={!showJob}>
         {showJob ? <ExitJobCard job={job} /> : null}

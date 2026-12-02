@@ -5,6 +5,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from awgscale.core.nodes import UserEntry
+
 from .factory import get_service
 from .models import (
     AddRequest, CreatedAnswer, DevicePayload, ExpiryAnswer, ExpiryRequest, Health, RemovalsAnswer, RemoveRequest, Status, UserName, UsersAnswer,
@@ -27,8 +29,8 @@ async def list_users(service: Service) -> UsersAnswer:
 
 
 @router.get("/users/{name}/config")
-async def device_config(name: UserName, service: Service) -> DevicePayload:
-    return await service.config(name)
+async def device_config(name: UserName, service: Service, entry: UserEntry = UserEntry.RU) -> DevicePayload:
+    return await service.config(name, entry)
 
 
 @router.post("/users")

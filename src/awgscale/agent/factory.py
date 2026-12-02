@@ -579,6 +579,8 @@ def get_dispatcher() -> Dispatcher:
     dispatcher.register(Command.EXIT_UPDATE, Handled(exit_servers.update, journal))
     dispatcher.register(Command.EXIT_COUNTRY, Handled(exit_servers.set_country, journal))
     dispatcher.register(Command.EXIT_MODE, Handled(exit_servers.set_mode, journal))
+    dispatcher.register(Command.EXIT_ROLE, Handled(exit_servers.set_role, journal))
+    dispatcher.register(Command.EXIT_ROLE_SET, Handled(exit_servers.write_role, journal))
     dispatcher.register(Command.EXITS_AGENTS, Handled(exit_servers.agents))
     # blocking (AdGuard) and the smart-DNS devices
     block = get_block()

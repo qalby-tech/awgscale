@@ -7,6 +7,7 @@ from awgscale.core.ashell import run
 
 from .agent import Agent, SocketAgent
 from .control import ControlDoor
+from .edge import EdgeLookup
 from .entry import EntryLinks
 from .registry import DatabaseKeyValue, FileKeyValue, KeyValue, Registry
 from .service import ExitsService
@@ -33,6 +34,7 @@ def build_service(settings: ExitsSettings, agent: Agent) -> ExitsService:
         entry=entry,
         steps=JobSteps(settings, ssh, entry, registry, agent, control),
         control=control,
+        edge=EdgeLookup(settings),
     )
 
 

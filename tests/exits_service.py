@@ -62,6 +62,9 @@ if "docker load" in cmd: what = "image"
 elif "authorized_keys" in cmd: what = "key"
 elif cmd == "echo @@OK": what = "login"
 elif "base64 -d" in cmd: what = "file:" + cmd.split(" > ")[1].split(".new")[0]
+elif "cat > " in cmd and "umask 077" in cmd:
+    what = "secret:" + cmd.split("cat > ")[1].split(".new")[0]; open({T!r} + "/secret-sent", "w").write(data)
+elif cmd.startswith("rm -f /etc/amnezia/amneziawg/awg0.key"): what = "key-gone"
 elif "systemctl reboot" in cmd: what = "reboot"
 elif "lsmod" in cmd: what = "after-reboot"
 else:
@@ -167,17 +170,21 @@ from awgscale.exits.app import app                          # noqa: E402
 from awgscale.exits.factory import build_service            # noqa: E402
 from awgscale.control.models import NodeReport, NodeSummary  # noqa: E402
 from awgscale.exits.agents import status_of                 # noqa: E402
-from awgscale.exits.models import AddRequest, AdoptRequest, AgentStatus, ModeRequest, RemoveRequest, UpdateRequest  # noqa: E402
+from awgscale.exits.models import AddRequest, AdoptRequest, AgentStatus, ModeRequest, RemoveRequest, RoleRequest, UpdateRequest  # noqa: E402
 from awgscale.exits.settings import get_settings            # noqa: E402
 from awgscale.service.errors import Refused                 # noqa: E402
 
 LOOP = asyncio.new_event_loop()
 ATTACHED = []
+ROLES_SET = []
 STATE = {"up": True, "hold": None}
 
 
 async def fake_agent(args, timeout=200):
     """The agent as the service asks it. With STATE["hold"] set, attaching waits until it is let go: a job that is still running."""
+    if args[0] == "exit-role-set":
+        ROLES_SET.append(args[1:])
+        return {"ok": not STATE.get("role_fails"), "error": "хранилище недоступно"}
     if args[0] == "exit-attach":
         if STATE["hold"] is not None:
             await STATE["hold"].wait()
@@ -217,6 +224,10 @@ class S:
     @staticmethod
     def op_mode(d):
         return S.call(SVC.set_mode(ModeRequest(**d))).model_dump(mode="json")
+
+    @staticmethod
+    def op_role(d):
+        return S.call(SVC.set_role(RoleRequest(**d))).model_dump(mode="json")
 
     @staticmethod
     def job_public():
@@ -510,6 +521,101 @@ ok(agents["control"] == "control ответил 503: сервис сейчас �
 CONTROL["down"] = False
 CONTROL["nodes"] = None
 
+# 7c. the role: an exit made an entry abroad too (an edge), and an exit only again
+USERS_KEY = "uK3yOfTheUsersServer0000000000000000000000Q="
+with open(os.path.join(DIR, "awg0.conf"), "w") as f:
+    f.write(f"[Interface]\nPrivateKey = {USERS_KEY}\nAddress = 172.16.17.1/24\nListenPort = 51820\nI1 = <b 0xabcdef>\n")
+
+
+def edge_said(role, applied=V1, error=None, reported_in=60):
+    """control's answer about exit 2: compiled now for `role`, its agent applies and reported `reported_in` seconds from now."""
+    reported = (datetime.now(UTC) + timedelta(seconds=reported_in)).isoformat()
+    report = {"applied": applied, "mode": "apply", "error": error, "pending": [], "trial": None}
+    CONTROL["nodes"] = [{"index": 2, "role": role, "version": V1, "reported": reported, "report": report}]
+
+
+SVC_SETTINGS = get_settings()
+plan()
+r, job = run(S.op_role, {"index": 2, "role": "edge", "name": "exit3-de"})
+ok("наблюдает" in r and calls() == [], "роль: агент только наблюдает — отказ, на сервер не заходим", r)
+kept = json.load(open(os.environ["EXITS_STATE_FILE"]))
+kept["exitnodes"]["2"]["node_mode"] = "apply"
+json.dump(kept, open(os.environ["EXITS_STATE_FILE"], "w"))
+r, job = run(S.op_role, {"index": 2, "role": "edge", "name": "exit3-de"})
+ok("EXITS_EDGE_HOST" in r and calls() == [], "роль edge без имени для входа за границей — отказ", r)
+SVC_SETTINGS.edge_host = "eu.vpn.example.net"
+refusals = [run(S.op_role, {"index": 3, "role": "edge"})[0], run(S.op_role, {"index": 40, "role": "edge"})[0], run(S.op_role, {"index": 2, "role": "entry"})[0]]
+ok("вручную" in refusals[0] and "в записях нет" in refusals[1] and "edge" in refusals[2] and calls() == [], "роль: выход вручную, неизвестный, роль не из двух — отказ", refusals)
+edge_said("exit")
+plan()
+r, job = run(S.op_role, {"index": 2, "role": "edge", "name": "exit3-de"})
+ok(job["state"] == "failed" and [st["key"] for st in job["steps"] if st["state"] == "fail"] == ["sync"] and "роль" in job["error"],
+   "control ещё собирает состояние выхода, а не edge: шаг «Агент узла» не прошёл", job)
+edge_said("edge", reported_in=-60)
+plan()
+r, job = run(S.op_role, {"index": 2, "role": "edge", "name": "exit3-de"})
+ok(job["state"] == "failed" and job["steps"][3]["state"] == "fail", "отчёт агента старше начала шага — не считается", job)
+edge_said("edge")
+ROLES_SET.clear()
+plan()
+r, job = run(S.op_role, {"index": 2, "role": "edge", "name": "exit3-de"})
+ok(r == {"ok": True, "started": True} and job["state"] == "done" and job["kind"] == "role" and job["role"] == "edge"
+   and [(st["key"], st["state"]) for st in job["steps"]] == [("login", "done"), ("edge-key", "done"), ("role", "done"), ("sync", "done"), ("edge-key-gone", "skip")],
+   "в edge: вход, ключ сервера, роль, агент узла; удаления ключа нет", job)
+ok(whats() == ["login", "secret:/etc/amnezia/amneziawg/awg0.key"] and open(os.path.join(T, "secret-sent")).read() == USERS_KEY + "\n",
+   "ключ сервера пользователей ушёл на выход в /etc/amnezia/amneziawg/awg0.key через stdin", whats())
+secret_call = next(c for c in calls() if c["what"].startswith("secret:"))
+ok("umask 077" in secret_call["cmd"] and "chmod 600" in secret_call["cmd"], "файл ключа — только для root (umask 077, 0600)", secret_call["cmd"])
+ok(USERS_KEY not in everything(), "ключ сервера пользователей нигде: ни в аргументах ssh, ни в записях, ни в журнале службы, ни в операции")
+ok(ROLES_SET == [["2", "edge"]] and S.nodes()["2"]["role"] == "edge", "роль записана и в настройки каскада (exit-role-set), и в запись сервера", [ROLES_SET, S.nodes()["2"]])
+nodes_answer = S.call(SVC.nodes()).model_dump(mode="json")
+ok(nodes_answer["edge"]["host"] == "eu.vpn.example.net" and nodes_answer["edge"]["port"] == 51820, "в ответе о серверах — имя входа за границей и порт пользователей", nodes_answer["edge"])
+r, _ = run(S.op_mode, {"index": 2, "mode": "observe"})
+ok("вход за границей" in r, "edge не переводится в наблюдение", r)
+STATE["role_fails"] = True
+edge_said("exit")
+plan()
+r, job = run(S.op_role, {"index": 2, "role": "exit", "name": "exit3-de"})
+ok(job["state"] == "failed" and job["steps"][2]["state"] == "fail" and "настройки каскада" in job["error"] and "key-gone" not in whats(),
+   "обратно в выход: настройки каскада не записаны — шаг «Роль» не прошёл, ключ на месте", job)
+STATE["role_fails"] = False
+ROLES_SET.clear()
+plan()
+r, job = run(S.op_role, {"index": 2, "role": "exit", "name": "exit3-de"})
+ok(job["state"] == "done" and [(st["key"], st["state"]) for st in job["steps"]] == [("login", "done"), ("edge-key", "skip"), ("role", "done"), ("sync", "done"), ("edge-key-gone", "done")]
+   and whats() == ["login", "key-gone"] and ROLES_SET == [["2", "exit"]] and S.nodes()["2"]["role"] == "exit",
+   "обратно в выход: роль, агент узла применил её, и только потом ключ удалён", [job, whats()])
+with open(os.path.join(DIR, "awg0.conf"), "w") as f:
+    f.write("[Interface]\nAddress = 172.16.17.1/24\nI1 = <b 0xabcdef>\n")
+plan()
+r, job = run(S.op_role, {"index": 2, "role": "edge", "name": "exit3-de"})
+ok("ключа сервера пользователей" in r and calls() == [], "без ключа сервера пользователей в awg0.conf — отказ до входа на сервер", r)
+with open(os.path.join(DIR, "awg0.conf"), "w") as f:
+    f.write("[Interface]\nPrivateKey = x\nI1 = <b 0xabcdef>\n")
+CONTROL["nodes"] = None
+
+
+async def resolved(host):
+    LOOKED.append(host)
+    if host == "missing.example.net":
+        raise OSError("not found")
+    return [__import__("ipaddress").IPv4Address("45.10.20.10"), __import__("ipaddress").IPv4Address("45.10.20.10")]
+
+
+from awgscale.exits.edge import EdgeLookup                  # noqa: E402
+
+LOOKED = []
+lookup = EdgeLookup(SVC_SETTINGS, resolved)
+first = S.call(lookup.name(51820))
+again = S.call(lookup.name(51820))
+ok([str(a) for a in first.addresses] == ["45.10.20.10"] and again == first and LOOKED == ["eu.vpn.example.net"], "имя входа за границей: A-записи без повторов; второй раз — из памяти", [first, LOOKED])
+SVC_SETTINGS.edge_host = "missing.example.net"
+lookup = EdgeLookup(SVC_SETTINGS, resolved)
+ok(S.call(lookup.name(None)).addresses is None, "имя не разрешается — адресов нет (на панели «не указывает»)")
+SVC_SETTINGS.edge_host = ""
+ok(S.call(EdgeLookup(SVC_SETTINGS, resolved).name(51820)) .model_dump() == {"host": "", "addresses": None, "port": 51820}, "имени нет — ничего не спрашивается")
+SVC_SETTINGS.edge_host = ""
+
 # 8. remove
 plan()
 r, job = run(S.op_remove, {"index": 2, "name": "exit3-de"})
@@ -565,8 +671,8 @@ def ask(method, path, body=None, token="s3cret-token"):
 for t in (None, "wrong", ""):
     ok(ask("GET", "/v1/nodes", token=t) == (401, {"ok": False, "error": "unauthorized"}), f"без верного токена — 401 ({t!r})")
 code, r = ask("GET", "/v1/nodes")
-ok(code == 200 and r["ok"] and set(r) == {"ok", "nodes", "job", "busy", "key"} and r["nodes"]["3"]["managed"] is False and r["busy"] is False and r["key"].startswith('from="198.51.100.7" ssh-ed25519 '),
-   "список: серверы, последняя операция, занятость, строка ключа", r)
+ok(code == 200 and r["ok"] and set(r) == {"ok", "nodes", "job", "busy", "key", "edge"} and r["edge"] == {"host": "", "addresses": None, "port": None} and r["nodes"]["3"]["managed"] is False and r["busy"] is False and r["key"].startswith('from="198.51.100.7" ssh-ed25519 '),
+   "список: серверы, последняя операция, занятость, строка ключа, имя входа за границей (не задано)", r)
 code, r = ask("GET", "/v1/agents")
 ok(code == 200 and r["ok"] is True and r["control"] is None and r["agents"]["3"]["managed"] is False, "агенты выходов через HTTP", r)
 ok(ask("POST", "/v1/mode", {"index": 3, "mode": "apply"}) == (400, {"ok": False, "error": "этот выход настроен вручную — агента узла на нём нет"}) and ask("POST", "/v1/mode", {"index": 3, "mode": "x"})[0] == 422,

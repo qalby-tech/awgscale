@@ -126,7 +126,7 @@ def services(w):
         async def set_expiry(self, names, term):
             return Outcome(True)
 
-        async def config(self, name):
+        async def config(self, name, entry=None):
             return {"ok": True, "name": name, "conf": "[Interface]\n", "uri": "vpn://x", "conf_png": "AA", "uri_png": "BB"}
 
     class Newcomers:

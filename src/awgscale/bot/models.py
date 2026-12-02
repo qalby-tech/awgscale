@@ -7,6 +7,7 @@ from typing import Annotated
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
 from awgscale.agent.journal.models import Kind as JournalKind, Who as JournalWho
+from awgscale.core.nodes import UserEntry
 from awgscale.watch.conf import RouteMode
 from awgscale.watch.health import ExitState
 
@@ -225,6 +226,8 @@ class DeviceKey(AgentAnswer):
     conf: str = Field(repr=False, description="The config for AmneziaWG; holds the private key")
     uri: str | None = Field(default=None, repr=False, description="The vpn:// string for AmneziaVPN; holds the private key")
     uri_png: str | None = Field(default=None, repr=False, description="QR picture for AmneziaVPN, base64 PNG; holds the private key")
+    entry: UserEntry = Field(default=UserEntry.RU, description="Where this config connects: the home entry, or the edges abroad")
+    edge: bool = Field(default=False, description="A config abroad is offered: an exit is an edge and the edges' name is set")
 
 
 class Group(AgentAnswer):

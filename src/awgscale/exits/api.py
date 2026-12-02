@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from .factory import get_service
-from .models import AddRequest, Adopted, AdoptRequest, AgentsAnswer, Moded, ModeRequest, NodesAnswer, Removed, RemoveRequest, Started, UpdateRequest
+from .models import AddRequest, Adopted, AdoptRequest, AgentsAnswer, Moded, ModeRequest, NodesAnswer, Removed, RemoveRequest, RoleRequest, Started, UpdateRequest
 from .service import ExitsService
 
 Service = Annotated[ExitsService, Depends(get_service)]
@@ -47,3 +47,8 @@ async def set_mode(request: ModeRequest, service: Service) -> Moded:
 @router.get("/agents")
 async def agents(service: Service) -> AgentsAnswer:
     return await service.agents()
+
+
+@router.post("/role")
+async def set_role(request: RoleRequest, service: Service) -> Started:
+    return await service.set_role(request)

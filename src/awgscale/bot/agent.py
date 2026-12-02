@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from awgscale.agent.commands import Command
 from awgscale.agent.state.clients import MAX_PAGE, ClientsQuery, ClientStatus
+from awgscale.core.nodes import UserEntry
 from awgscale.service.agent_socket import exchange
 
 from .models import ClientsPage, DayTraffic, DeviceKey, Group, InviteRequest, JournalEntry, State
@@ -82,8 +83,10 @@ class Agent:
                 continue
         return entries
 
-    async def key(self, name: str) -> DeviceKey:
-        return DeviceKey.model_validate(await self.ask(Command.QR, name, timeout=STATE_TIMEOUT))
+    async def key(self, name: str, entry: UserEntry = UserEntry.RU) -> DeviceKey:
+        """The config to the home entry, or (EU) to the edges abroad."""
+        chosen = [entry.value] if entry is UserEntry.EU else []
+        return DeviceKey.model_validate(await self.ask(Command.QR, name, *chosen, timeout=STATE_TIMEOUT))
 
     async def add(self, name: str, term: str | None) -> None:
         await self.ask(Command.ADD, name, *([term] if term else []))

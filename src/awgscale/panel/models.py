@@ -11,7 +11,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ModelWrapVal
 from awgscale.agent.state.clients import MAX_PAGE as MAX_CLIENTS_PAGE, ClientSort, ClientStatus
 from awgscale.agent.commands import EXIT_COUNTRY_RE, RouteChoice, RuleRoute
 from awgscale.agent.users.models import GroupFilter
-from awgscale.core.nodes import NodeMode
+from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.watch.conf import RouteMode
 
 # The patterns of the constraints below are run by pydantic-core's own engine, not by re:
@@ -355,6 +355,11 @@ class ExitCountryRequest(BaseModel):
 class ExitModeRequest(BaseModel):
     index: ExitIndex = Field(description="The exit")
     mode: NodeMode = Field(description="The mode its node agent is to run in: observe or apply")
+
+
+class ExitRoleRequest(BaseModel):
+    index: ExitIndex = Field(description="The exit")
+    role: ExitRole = Field(description="What the server is to be: exit, or edge (an exit that is also an entry abroad)")
 
 
 class RemoveExitRequest(BaseModel):

@@ -47,13 +47,13 @@ run(async () => {
   await go(page, "servers");
   const srv = () => page.evaluate(() => ({ head: [...document.querySelectorAll(".t-srv thead th")].map(e => e.textContent),
     rows: [...document.querySelectorAll("#srvBody tr")].map(tr => [...tr.children].map(td => td.textContent.replace(/\s+/g, " ").trim())),
-    crit: [...document.querySelectorAll("#srvBody tr")].map(tr => !!tr.children[1].querySelector(".st.crit .dot.crit")) }));
+    crit: [...document.querySelectorAll("#srvBody tr")].map(tr => !!tr.children[2].querySelector(".st.crit .dot.crit")) }));
   let s = await srv();
-  ok(s.head.join() === "Сервер,Статус,Агент,Адрес,Доля,Пользователи,Трафик,Связь", "the servers table has its eight columns: " + s.head.join());
+  ok(s.head.join() === "Сервер,Роль,Статус,Агент,Адрес,Доля,Пользователи,Трафик,Связь", "the servers table has its nine columns: " + s.head.join());
   ok(s.rows.length === 3 && s.rows.map(r => r[0].replace(/нагрузка.*/, "")).join() === "Вход,exit1-nl NL,exit2-nl", "one row for the entry and one for each exit, the country beside an exit's name when it is known: " + J(s.rows.map(r => r[0])));
-  ok(/нагрузка 0,30 · память 45% · диск 41%/.test(s.rows[0][0]) && s.rows[0].slice(1).join("|") === "работает|—|порт 58728|—|11|↓ 40 Мбит/с ↑ 1,5 Мбит/с|—", "the entry row: load, memory, disk, «работает», its port, all 11 users and the total traffic: " + J(s.rows[0]));
-  ok(s.rows[1].slice(1).join("|") === "работает|Наблюдение8e41d07c5a92 · только что|198.51.100.38|67%|6|↓ 3,6 Мбит/с ↑ 500 Кбит/с|только что", "exit1-nl: working, its agent observing (the version it runs, its last report), address without the port, share 2 of 3, its 6 users, its traffic, last contact: " + J(s.rows[1]));
-  ok(s.rows[2].slice(1).join("|") === "работает|—|198.51.100.163|33%|4|↓ 37 Мбит/с ↑ 960 Кбит/с|только что", "exit2-nl: working, address, share 1 of 3, its 4 users, its traffic: " + J(s.rows[2]));
+  ok(/нагрузка 0,30 · память 45% · диск 41%/.test(s.rows[0][0]) && s.rows[0].slice(1).join("|") === "—|работает|—|порт 58728|—|11|↓ 40 Мбит/с ↑ 1,5 Мбит/с|—", "the entry row: load, memory, disk, «работает», its port, all 11 users and the total traffic: " + J(s.rows[0]));
+  ok(s.rows[1].slice(1).join("|") === "Выход|работает|Наблюдение8e41d07c5a92 · только что|198.51.100.38|67%|6|↓ 3,6 Мбит/с ↑ 500 Кбит/с|только что", "exit1-nl: working, its agent observing (the version it runs, its last report), address without the port, share 2 of 3, its 6 users, its traffic, last contact: " + J(s.rows[1]));
+  ok(s.rows[2].slice(1).join("|") === "Выход|работает|—|198.51.100.163|33%|4|↓ 37 Мбит/с ↑ 960 Кбит/с|только что", "exit2-nl: working, address, share 1 of 3, its 4 users, its traffic: " + J(s.rows[2]));
   ok(s.crit.join() === "false,false,false", "no server is marked red while all work: " + s.crit.join());
   ok(/^exit2-nl\s*нагрузка 0,05 · память 25% · диск 26%$/.test(s.rows[2][0]) && s.rows[1][0] === "exit1-nl NL", "an exit that reports about itself shows load, memory and disk like the entry; one that does not shows only its name: " + J([s.rows[1][0], s.rows[2][0]]));
   // the shares are percents, edited together
@@ -77,7 +77,7 @@ run(async () => {
   // the exits as servers: actions of a row, and a new exit
   await page.click('#srvBody button[aria-label="Действия с выходом exit1-nl"]'); await sleep(250);
   let em = await menu(page); await page.keyboard.press("Escape"); await sleep(150);
-  ok(em.join() === "Переименовать,Страна,Обновить,Обновить и перезагрузить,Удалить", "an exit made by the panel offers rename, its country, update, update with a reboot, remove: " + em.join());
+  ok(em.join() === "Переименовать,Страна,Роль,Обновить,Обновить и перезагрузить,Удалить", "an exit made by the panel offers rename, its country, its role, update, update with a reboot, remove: " + em.join());
   await page.click('#srvBody button[aria-label="Действия с выходом exit2-nl"]'); await sleep(250);
   em = await menu(page); await page.keyboard.press("Escape"); await sleep(150);
   ok(em.join() === "Переименовать,Страна,Удалить", "an exit set up by hand offers no update (the panel does not log into it), but its country: " + em.join());
@@ -126,22 +126,22 @@ run(async () => {
   const sawDown = await wait(page, () => /недоступен/.test(document.querySelectorAll("#srvBody tr")[2].textContent), 8000);
   s = await srv();
   ok(s.rows[2][0] === "exit2-nl NL", "an exit that is down shows no figures about itself (its country stays): " + J(s.rows[2][0]));
-  ok(sawDown && s.rows[2][1] === "недоступен" && s.crit[2] && s.rows[2][7] === "15 мин назад" && s.rows[2][6] === "↓ 0 Кбит/с ↑ 0 Кбит/с", "an exit that went down shows «недоступен» in red after the next poll, with no traffic and an old last contact: " + J(s.rows[2]));
-  ok(s.rows[1][1] === "работает" && !s.crit[1] && s.rows[0][1] === "работает", "the other exit and the entry stay «работает»: " + J([s.rows[0][1], s.rows[1][1]]));
+  ok(sawDown && s.rows[2][2] === "недоступен" && s.crit[2] && s.rows[2][8] === "15 мин назад" && s.rows[2][7] === "↓ 0 Кбит/с ↑ 0 Кбит/с", "an exit that went down shows «недоступен» in red after the next poll, with no traffic and an old last contact: " + J(s.rows[2]));
+  ok(s.rows[1][2] === "работает" && !s.crit[1] && s.rows[0][2] === "работает", "the other exit and the entry stay «работает»: " + J([s.rows[0][2], s.rows[1][2]]));
   st = await status(page);
   ok(st.text === "Есть проблемы" && st.crit, "the status line reports a problem with a red dot while an exit is down: " + J(st));
   await page.click('#nav a[data-sec="dns"]'); await sleep(400); st = await status(page);
   ok(st.text === "Есть проблемы" && st.crit, "the problem stays in the status line on another page: " + J(st));
   await page.click('#nav a[data-sec="servers"]'); await sleep(300);
-  ok((await srv()).rows[2][1] === "недоступен", "coming back to «Серверы» shows the exit as down at once, without waiting for a poll: " + J((await srv()).rows[2]));
+  ok((await srv()).rows[2][2] === "недоступен", "coming back to «Серверы» shows the exit as down at once, without waiting for a poll: " + J((await srv()).rows[2]));
   await ctl({ set: { exits_down: [1, 3] } });
   await wait(page, () => /недоступен/.test(document.querySelectorAll("#srvBody tr")[1].textContent), 8000);
   s = await srv(); st = await status(page);
-  ok(s.rows.length === 3 && s.rows[1][1] === "недоступен" && s.rows[2][1] === "недоступен" && s.rows[0][1] === "работает" && st.text === "Есть проблемы", "with both exits down both rows say so, the entry row stays: " + J(s.rows.map(r => r[1])) + " " + st.text);
+  ok(s.rows.length === 3 && s.rows[1][2] === "недоступен" && s.rows[2][2] === "недоступен" && s.rows[0][2] === "работает" && st.text === "Есть проблемы", "with both exits down both rows say so, the entry row stays: " + J(s.rows.map(r => r[2])) + " " + st.text);
   await ctl({ set: { exits_down: [] } });
   const sawUp = await wait(page, () => document.getElementById("status").textContent === "Всё работает", 8000);
   s = await srv();
-  ok(sawUp && s.rows[2][1] === "работает" && !s.crit[2] && !(await status(page)).crit, "when the exits are back the rows and the status line recover by themselves: " + J(s.rows.map(r => r[1])));
+  ok(sawUp && s.rows[2][2] === "работает" && !s.crit[2] && !(await status(page)).crit, "when the exits are back the rows and the status line recover by themselves: " + J(s.rows.map(r => r[2])));
   ok((await changes()).filter(x => !x.path.startsWith("/api/exits/")).length === 0, "looking at the servers changes nothing on the server (apart from the shares set above)");
 
   // ── «Журнал» ───────────────────────────────────────────────────────────────

@@ -16,7 +16,8 @@ from pydantic import SecretStr
 
 from awgscale.agent.commands import Command
 from awgscale.core.links import EXIT_LINK_IFACE, LinkPlan
-from awgscale.core.nodes import NodeMode
+from awgscale.control.models import ROLE_OF, NodeRole
+from awgscale.core.nodes import ExitRole, NodeMode
 
 from .agent import Agent
 from .agents import status_of
@@ -50,6 +51,8 @@ IMAGE_TIMEOUT = 1200.0                 # an image of about 130 MB over SSH
 EXIT_UP = "up"
 NODE_IMAGE_PREFIX = "awgscale-node"
 LOAD_COMMAND = "gunzip | docker load -q >/dev/null && echo @@OK"
+EDGE_KEY_PATH = "/etc/amnezia/amneziawg/awg0.key"      # where the node agent of an edge reads the users' server key
+EDGE_KEY_GONE_COMMAND = f"rm -f {EDGE_KEY_PATH} && echo @@OK"
 
 # The release an exit says it runs (/etc/os-release VERSION_ID):   24.04
 RELEASE_RE = re.compile(
@@ -173,6 +176,14 @@ PLANS: Mapping[JobKind, tuple[StepPlan, ...]] = {
         StepPlan(StepKey.LOGIN, "Вход на сервер"),
         StepPlan(StepKey.NODE, "Агент узла"),
     ),
+    # either way: the key goes onto a new edge before its role, and off an old one only once the agent runs it as an exit
+    JobKind.ROLE: (
+        StepPlan(StepKey.LOGIN, "Вход на сервер"),
+        StepPlan(StepKey.EDGE_KEY, "Ключ сервера"),
+        StepPlan(StepKey.ROLE, "Роль"),
+        StepPlan(StepKey.SYNC, "Агент узла"),
+        StepPlan(StepKey.EDGE_KEY_GONE, "Удаление ключа"),
+    ),
 }
 
 
@@ -202,6 +213,10 @@ class JobSteps:
             StepKey.REBOOT: self.reboot,
             StepKey.CLEAN: self.clean,
             StepKey.NODE: self.node,
+            StepKey.EDGE_KEY: self.edge_key,
+            StepKey.ROLE: self.role,
+            StepKey.SYNC: self.sync,
+            StepKey.EDGE_KEY_GONE: self.edge_key_gone,
         }
 
     async def run(self, key: StepKey, work: Work) -> StepState | None:
@@ -271,7 +286,7 @@ class JobSteps:
         settings = self.__settings
         await self.__ssh.send_file(work.target, settings.remote / "exit-firewall.sh", "/usr/local/sbin/exit-firewall.sh", "755")
         if work.job.kind is JobKind.UPDATE and work.node.mode is NodeMode.APPLY:
-            await self.__state_applied(work)
+            await self.__state_applied(work, "агент узла не применил файрвол из состояния")
             return
         stats_rule = stats_firewall_rule(plan.entry_address, plan.exit_address, settings.stats_port)
         await self.__ssh.script(
@@ -283,8 +298,9 @@ class JobSteps:
             raise Failed("после включения файрвола сервер не пускает по SSH — правила сами снимутся через две минуты")
         await self.__ssh.script(work.target, "firewall.sh", args="keep", timeout=KEEP_TIMEOUT)
 
-    async def __state_applied(self, work: Work) -> None:
-        """Waits for a report made after this moment that says the node runs the version control compiled for it."""
+    async def __state_applied(self, work: Work, failure: str, role: NodeRole | None = None) -> None:
+        """Waits for a report made after this moment that says the node runs the version control compiled for it;
+        with a role, one compiled after this moment for that role (control compiles on its own schedule)."""
         settings = self.__settings
         index = work.job.index
         started = datetime.now(UTC)
@@ -296,13 +312,15 @@ class JobSteps:
             summary = next((node for node in answer.nodes if node.index == index), None)
             if summary is None or summary.reported is None or summary.reported < started:
                 return False
+            if role is not None and (summary.role is not role or answer.compiled is None or answer.compiled < started):
+                return False
             status = status_of(summary, datetime.now(UTC), silent_after)
             error = (summary.report.error if summary.report else None) or summary.error
             said[:] = [error] if error else []
             return status is AgentStatus.SYNCED
 
         if not await self.__wait_for(synced, settings.node_sync_seconds):
-            raise Failed("агент узла не применил файрвол из состояния" + (f": {said[0]}" if said else " — он молчит или ещё пробует изменение"))
+            raise Failed(failure + (f": {said[0]}" if said else " — он молчит или ещё пробует изменение"))
 
     async def stats(self, work: Work) -> None:
         for name in ("server.py", "Dockerfile"):
@@ -390,7 +408,43 @@ class JobSteps:
     async def clean(self, work: Work) -> None:
         await self.__ssh.script(work.target, "clean.sh", timeout=CLEAN_TIMEOUT)
 
+    def __role(self, work: Work) -> ExitRole:
+        """What a role job makes the server."""
+        if work.job.role is None:
+            raise Failed("в записи операции нет роли")
+        return work.job.role
+
+    async def edge_key(self, work: Work) -> StepState | None:
+        """The users' server key onto a server that becomes an edge, where its node agent reads it (root only, 0600).
+        Read here, at the moment it is sent: it is never in the job, its record or the log."""
+        if self.__role(work) is not ExitRole.EDGE:
+            return StepState.SKIP
+        await self.__ssh.send_secret(work.target, self.__entry.users_private_key(), EDGE_KEY_PATH)
+        return None
+
+    async def sync(self, work: Work) -> None:
+        """The node agent runs the state control compiled for the new role."""
+        await self.__state_applied(work, "агент узла не применил роль из состояния", ROLE_OF[self.__role(work)])
+
+    async def edge_key_gone(self, work: Work) -> StepState | None:
+        """The users' server key off a server that is an exit again: only now, when its agent no longer needs it."""
+        if self.__role(work) is not ExitRole.EXIT:
+            return StepState.SKIP
+        answer = await self.__ssh.command(work.target, EDGE_KEY_GONE_COMMAND)
+        if not answer.ok:
+            raise Failed("ключ сервера пользователей с сервера не удалён")
+        return None
+
     # ── in the cascade ───────────────────────────────────────────────────────
+
+    async def role(self, work: Work) -> None:
+        """The role into the record (control compiles the node's state from it) and into the cascade's settings
+        (the watch service puts the entry's rules for an edge's link in from them)."""
+        role = self.__role(work)
+        await self.__registry.set_node(work.job.index, role=role)
+        answer = await self.__agent([Command.EXIT_ROLE_SET, str(work.job.index), role.value])
+        if not answer.get("ok"):
+            raise Failed("роль не записана в настройки каскада: " + str(answer.get("error", ""))[:200])
 
     async def attach(self, work: Work) -> None:
         document = {"index": work.job.index, "name": work.job.name, "weight": work.job.weight or 1}

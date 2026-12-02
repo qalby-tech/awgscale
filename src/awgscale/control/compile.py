@@ -17,7 +17,6 @@ from pydantic import ValidationError
 from awgscale.core.ashell import AsyncRunner
 from awgscale.core.links import LinkPlan
 from awgscale.core.net import HOST_SUFFIX
-from awgscale.core.nodes import ExitRole
 from awgscale.exits.entry import public_key
 from awgscale.exits.errors import Failed
 from awgscale.exits.models import Node
@@ -39,6 +38,7 @@ from .models import (
     LinkPeer,
     LinkState,
     Masking,
+    ROLE_OF,
     NodeRole,
     NodeState,
     Protocol,
@@ -60,7 +60,6 @@ DNS_PORT = 53
 ADDRESS_KEY = "Address"         # the users' file's [Interface]:   Address = 172.16.17.1/24
 LISTEN_PORT_KEY = "ListenPort"  #                                   ListenPort = 51820
 SUSPENDED_FILE = "suspended.ips"    # the paused users' addresses, one a line, as the agent compiles them into the cascade's directory
-ROLE_OF = {ExitRole.EXIT: NodeRole.EXIT, ExitRole.EDGE: NodeRole.EDGE}
 
 # The line of an entry's link file that says where the exit listens:   Endpoint = 203.0.113.10:47211
 ENDPOINT_RE = re.compile(
