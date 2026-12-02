@@ -10,7 +10,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, 
 
 from awgscale.core.clock import moment_of
 from awgscale.core.links import MAX_EXIT_INDEX
-from awgscale.core.nodes import NodeMode
+from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.core.patterns import EXIT_NAME_RE
 
 # The interface of the link to an exit:   awgk1   awgk12
@@ -101,6 +101,7 @@ class Node(BaseModel):
     added: Moment | None = Field(default=None, description="When the server became an exit")
     updated: Moment | None = Field(default=None, description="When a job on it last finished well")
     node_mode: NodeMode | None = Field(default=None, description="The mode its node agent is installed in; None (a record from before the agent) is observe")
+    role: ExitRole | None = Field(default=None, description="What the server is: an exit, or an exit that is also an entry abroad; None (a record from before the roles) is an exit")
 
     @model_serializer(mode="wrap")
     def _without_empty(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -115,6 +116,11 @@ class Node(BaseModel):
     def mode(self) -> NodeMode:
         """The mode its node agent runs in, as recorded."""
         return self.node_mode or NodeMode.OBSERVE
+
+    @property
+    def exit_role(self) -> ExitRole:
+        """What the server is, as recorded."""
+        return self.role or ExitRole.EXIT
 
 
 # ── jobs ─────────────────────────────────────────────────────────────────────

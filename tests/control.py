@@ -58,6 +58,7 @@ os.environ.update(
 with open(os.environ["CONTROL_TOKEN_FILE"], "w") as f:
     f.write("s3cret-token\n")
 os.environ.pop("EXITS_STATS_PORT", None)
+os.environ.pop("EXITS_CLIENT_CONF", None)
 
 import uvicorn                                                     # noqa: E402  (the environment above must be set first)
 
@@ -120,12 +121,31 @@ def link_file(iface, address, private=None, port=None, endpoint=True):
                 f"[Peer]\nPublicKey = {'E' * 43}=\nPresharedKey = {'P' * 43}=\n{endpoint_line}AllowedIPs = 0.0.0.0/0\n")
 
 
-def world(nodes=None, exits=None):
+def world(nodes=None, exits=None, extra_ru_nets=""):
     reports = json.load(open(STATE_FILE)).get("nodereports", {}) if os.path.exists(STATE_FILE) else {}
     with open(STATE_FILE, "w") as f:
         json.dump({"exitnodes": nodes or NODES, "nodereports": reports}, f)
+    extra_line = f'EXTRA_RU_NETS="{extra_ru_nets}"\n' if extra_ru_nets else ""
     with open(os.path.join(CASCADE, "cascade.conf"), "w") as f:
-        f.write('CLIENT_IF="awg0"\nCLIENT_SUBNET="172.16.17.0/24"\nEXITS=(\n    ' + "\n    ".join(exits or EXITS) + "\n)\n")
+        f.write('CLIENT_IF="awg0"\nCLIENT_SUBNET="172.16.17.0/24"\n' + extra_line + "EXITS=(\n    " + "\n    ".join(exits or EXITS) + "\n)\n")
+
+
+# the entry's users' interface, as the users service writes awg0.conf (stand-in keys); the server's private key must never travel
+USERS_PRIVATE = "U" * 43 + "="
+USERS = [("anna", "A" * 43 + "=", "K" * 43 + "=", "172.16.17.2"), ("boris", "B" * 43 + "=", "L" * 43 + "=", "172.16.17.3")]
+
+
+def users_file(users=USERS):
+    head = (f"[Interface]\nPrivateKey = {USERS_PRIVATE}\nAddress = 172.16.17.1/24\nListenPort = 39555\nJc = 4\nJmin = 10\nJmax = 50\nS1 = 33\nS2 = 77\n"
+            "H1 = 1111\nH2 = 2222\nH3 = 3333\nH4 = 4444\nI1 = <b 0xc0ffee>\n")
+    peers = "".join(f"\n[Peer]\n#_Name = {name}\nPublicKey = {public}\nPresharedKey = {preshared}\nAllowedIPs = {address}/32\n" for name, public, preshared, address in users)
+    with open(os.path.join(LINKS, "awg0.conf"), "w") as f:
+        f.write(head + peers)
+
+
+def zone(lines):
+    with open(os.path.join(CASCADE, "ru.zone"), "w") as f:
+        f.write("".join(line + "\n" for line in lines))
 
 
 link_file("awgk1", "10.77.1.2")
@@ -212,6 +232,7 @@ call(SERVICE.compile())
 ok(versions() == first, "реестр выходов не читается — состояния не меняются")
 world()
 call(SERVICE.compile())
+
 
 
 class Flaky:
@@ -326,6 +347,88 @@ async def real_reach():
 
 reached, closed, took = call(real_reach())
 ok(reached is True and closed is False and took < 1, "настоящая проверка: открытый порт — да, закрытый — нет и сразу", (reached, closed, took))
+
+# 2a. an edge: exit 4 with the role edge, the entry's users' interface, the paused users and the home country's networks
+EDGE_NODES = {**NODES, "4": {"address": "203.0.113.40", "ssh_port": 22, "managed": True, "port": 47214, "role": "edge"}}
+EDGE_EXITS = EXITS + ['"4:awgk4:10.77.4.2:edge-de:1"']
+ENDPOINT_PORTS["awgk4"] = 47214
+PRIVATE["awgk4"] = "e" * 43 + "="
+link_file("awgk4", "10.77.4.2")
+users_file()
+zone(["2.56.24.0/22", "5.8.0.0/19", "5.8.32.0/19", "not a network", "999.1.1.1/8"])
+with open(os.path.join(CASCADE, "suspended.ips"), "w") as f:
+    f.write("172.16.17.3\n")
+world(nodes=EDGE_NODES, exits=EDGE_EXITS, extra_ru_nets="77.88.8.8 195.0.0.0/24")
+call(SERVICE.compile())
+edge = SERVICE.state(4).model_dump(mode="json")
+ok(kept("edge", edge), "состояние края 4 — как в золотом файле", edge)
+ok(versions() == first, "у выходов с ролью exit (и без роли в записи) состояние то же, версия та же")
+ok(edge["role"] == "edge" and edge["users"]["address"] == "172.16.17.1/24" and edge["users"]["listen_port"] == 39555 and edge["users"]["interface"] == "awg0",
+   "край: интерфейс пользователей — адрес и порт из awg0.conf входа", edge["users"])
+ok(edge["users"]["peers"] == [{"public_key": "A" * 43 + "=", "preshared_key": "K" * 43 + "=", "allowed_ips": ["172.16.17.2/32"]},
+                              {"public_key": "B" * 43 + "=", "preshared_key": "L" * 43 + "=", "allowed_ips": ["172.16.17.3/32"]}],
+   "край: пиры — ключ, PSK и адрес /32 каждого пользователя", edge["users"]["peers"])
+ok(edge["users"]["masking"] == {"Jc": "4", "Jmin": "10", "Jmax": "50", "S1": "33", "S2": "77", "H1": "1111", "H2": "2222", "H3": "3333", "H4": "4444", "I1": "<b 0xc0ffee>"},
+   "край: параметры маскировки — те, что есть в файле, слово в слово", edge["users"]["masking"])
+ok(edge["users"]["suspended"] == ["172.16.17.3"], "край: адреса приостановленных пользователей — из suspended.ips", edge["users"]["suspended"])
+ok(edge["firewall"]["udp_ports"] == [39555, 47214] and edge["firewall"]["tcp_ports"] == [22], "край: порт пользователей открыт в файрволе рядом с портом связи", edge["firewall"])
+ok(edge["routing"]["home_networks"] == ["2.56.24.0/22", "5.8.0.0/18", "77.88.8.8/32", "195.0.0.0/24"] and edge["routing"]["home_address"] == "172.16.17.1",
+   "край: домашние сети — список страны и EXTRA_RU_NETS, слитые; мусорные строки пропущены", edge["routing"])
+ok(edge["routing"]["forwards"] == [{"protocol": "tcp", "port": 53}, {"protocol": "tcp", "port": 8088}, {"protocol": "udp", "port": 53}],
+   "край: DNS (53) и API приложения (8088) — на 172.16.17.1 входа", edge["routing"]["forwards"])
+code, body = call(ask("CN=4", "10.77.4.1", "GET", "/v1/state"))
+edge_text = json.dumps(body)
+ok(code == 200 and body == edge, "узел 4 со своего адреса получает состояние края", (code, body))
+ok(USERS_PRIVATE not in json.dumps(edge) and USERS_PRIVATE not in edge_text and PRIVATE["awgk4"] not in edge_text and "PrivateKey" not in edge_text,
+   "закрытого ключа интерфейса пользователей в состоянии края нет (ни в JSON, ни в ответе)")
+ok("K" * 43 not in repr(SERVICE.state(4)), "PSK пользователей не видны в repr состояния")
+ok(NodeState.model_validate(body).digest() == body["version"], "версию края можно пересчитать по ответу")
+ok(SERVICE.nodes().model_dump(mode="json")["nodes"][2]["role"] == "edge", "в списке узлов роль края — edge")
+edge_first = SERVICE.state(4).version
+users_file(USERS + [("vera", "C" * 43 + "=", "M" * 43 + "=", "172.16.17.4")])
+call(SERVICE.compile())
+ok(SERVICE.state(4).version != edge_first and versions() == first and len(SERVICE.state(4).users.peers) == 3,
+   "новый пользователь в awg0.conf — новая версия у края, у выходов прежняя")
+users_file()
+call(SERVICE.compile())
+ok(SERVICE.state(4).version == edge_first, "пользователь ушёл — версия края прежняя")
+zone(["2.56.24.0/22", "5.8.0.0/19", "5.8.32.0/19", "31.13.0.0/16"])
+call(SERVICE.compile())
+ok(SERVICE.state(4).version != edge_first and versions() == first, "список сетей страны изменился — новая версия у края, у выходов прежняя")
+zone(["2.56.24.0/22", "5.8.0.0/19", "5.8.32.0/19"])
+world(nodes=EDGE_NODES, exits=EDGE_EXITS)
+call(SERVICE.compile())
+ok(SERVICE.state(4).version != edge_first and versions() == first, "EXTRA_RU_NETS изменились — новая версия у края")
+world(nodes=EDGE_NODES, exits=EDGE_EXITS, extra_ru_nets="77.88.8.8 195.0.0.0/24")
+os.remove(os.path.join(CASCADE, "suspended.ips"))
+call(SERVICE.compile())
+ok(SERVICE.state(4).version != edge_first and SERVICE.state(4).users.suspended == [], "пауза снята — новая версия у края")
+with open(os.path.join(CASCADE, "suspended.ips"), "w") as f:
+    f.write("172.16.17.3\n")
+call(SERVICE.compile())
+ok(SERVICE.state(4).version == edge_first, "всё вернулось — вернулась и версия края")
+zone([])
+call(SERVICE.compile())
+answer = {node["index"]: node for node in SERVICE.nodes().model_dump(mode="json")["nodes"]}
+ok(SERVICE.state(4).version == edge_first and "пуст" in str(answer[4]["error"]) and answer[4]["role"] == "edge" and versions() == first and answer[1]["error"] is None,
+   "список страны пуст — у края остаётся последнее хорошее состояние, причина рядом; выходы собираются", answer[4])
+zone(["2.56.24.0/22", "5.8.0.0/19", "5.8.32.0/19"])
+os.rename(os.path.join(LINKS, "awg0.conf"), os.path.join(T, "awg0.away"))
+call(SERVICE.compile())
+answer = {node["index"]: node for node in SERVICE.nodes().model_dump(mode="json")["nodes"]}
+ok(SERVICE.state(4).version == edge_first and answer[4]["error"] == "файла пользователей awg0.conf нет или он не читается" and versions() == first,
+   "файла пользователей нет — у края последнее хорошее состояние, выходы не задеты", answer[4])
+os.rename(os.path.join(T, "awg0.away"), os.path.join(LINKS, "awg0.conf"))
+world(nodes={**EDGE_NODES, "4": {**EDGE_NODES["4"], "role": "exit"}}, exits=EDGE_EXITS, extra_ru_nets="77.88.8.8 195.0.0.0/24")
+call(SERVICE.compile())
+ok(SERVICE.state(4).role == "exit" and SERVICE.state(4).users is None and "users" not in SERVICE.state(4).model_dump(mode="json"),
+   "та же запись с ролью exit — состояние выхода, без пользователей и маршрутов")
+for found in list(CLIENTS.values()):
+    call(found.aclose())
+CLIENTS.clear()
+world()
+call(SERVICE.compile())
+
 
 # 4. the CA: made once; a request is signed only for an exit's number or the panel
 PEM_CA = os.path.join(PKI, "ca.crt")

@@ -6,8 +6,9 @@ import hashlib
 import json
 from enum import StrEnum
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
+from typing import Any
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, SerializerFunctionWrapHandler, field_serializer, model_serializer
 
 from awgscale.core.links import EXIT_LINK_IFACE, MAX_EXIT_INDEX
 from awgscale.core.nodes import NodeMode
@@ -23,14 +24,20 @@ MAX_PENDING = 100
 MAX_ERROR_LENGTH = 500
 DIGEST_LENGTH = 64              # a sha256 in hex
 MAX_REQUEST_LENGTH = 8192       # a certificate request in PEM: an EC one is under a kilobyte
+EDGE_PARTS = frozenset({"users", "routing"})    # what only an edge's state has
 
 
 class NodeRole(StrEnum):
-    """What a server is in the cascade. Only the exit is compiled today."""
+    """What a server is in the cascade. The exit and the edge are compiled today."""
 
     EXIT = "exit"
     EDGE = "edge"
     ENTRY_HOME = "entry-home"
+
+
+class Protocol(StrEnum):
+    TCP = "tcp"
+    UDP = "udp"
 
 
 # ── the state ────────────────────────────────────────────────────────────────
@@ -73,6 +80,89 @@ class StatsState(BaseModel):
     port: int = Field(ge=1, le=MAX_PORT, description="The TCP port it binds")
 
 
+class Masking(BaseModel):
+    """The AmneziaWG masking parameters of the users' interface, word for word as the home entry's awg0.conf has them:
+    the same lines go into every user's config. Those the file does not have are None and left out."""
+
+    model_config = ConfigDict(frozen=True, populate_by_name=True, serialize_by_alias=True)
+
+    jc: str | None = Field(default=None, alias="Jc", description="Junk packets before a handshake")
+    jmin: str | None = Field(default=None, alias="Jmin", description="The smallest junk packet")
+    jmax: str | None = Field(default=None, alias="Jmax", description="The largest junk packet")
+    s1: str | None = Field(default=None, alias="S1", description="Padding of a handshake initiation")
+    s2: str | None = Field(default=None, alias="S2", description="Padding of a handshake response")
+    s3: str | None = Field(default=None, alias="S3", description="Padding of a cookie reply")
+    s4: str | None = Field(default=None, alias="S4", description="Padding of a data packet")
+    h1: str | None = Field(default=None, alias="H1", description="Header of a handshake initiation (a number or a range)")
+    h2: str | None = Field(default=None, alias="H2", description="Header of a handshake response")
+    h3: str | None = Field(default=None, alias="H3", description="Header of a cookie reply")
+    h4: str | None = Field(default=None, alias="H4", description="Header of a data packet")
+    i1: str | None = Field(default=None, alias="I1", description="The first signature packet")
+    i2: str | None = Field(default=None, alias="I2", description="The second signature packet")
+    i3: str | None = Field(default=None, alias="I3", description="The third signature packet")
+    i4: str | None = Field(default=None, alias="I4", description="The fourth signature packet")
+    i5: str | None = Field(default=None, alias="I5", description="The fifth signature packet")
+    header_protection_key: str | None = Field(default=None, alias="HeaderProtectionKey", description="Shared with every user's config, as the rest")
+    content_padding_addition: str | None = Field(default=None, alias="ContentPaddingAddition", description="Shared with every user's config, as the rest")
+
+    @model_serializer(mode="wrap")
+    def _without_empty(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Only what the file has."""
+        shape: dict[str, Any] = handler(self)
+        return {key: value for key, value in shape.items() if value is not None}
+
+
+class UserPeer(BaseModel):
+    """One user's device on the users' interface: what the home entry's awg0.conf says of it. No private key: the edge
+    never has a user's."""
+
+    model_config = ConfigDict(frozen=True)
+
+    public_key: str = Field(min_length=KEY_LENGTH, max_length=KEY_LENGTH, description="The device's public key")
+    preshared_key: SecretStr = Field(min_length=KEY_LENGTH, max_length=KEY_LENGTH, description="The peer's preshared key: in the JSON, never in a repr or a log")
+    allowed_ips: list[IPv4Network] = Field(min_length=1, description="The user's address in the tunnel, a /32")
+
+    @field_serializer("preshared_key", when_used="json")
+    def _preshared_key_text(self, value: SecretStr) -> str:
+        return value.get_secret_value()
+
+
+class UsersState(BaseModel):
+    """The users' interface of an edge: the home entry's own, but for its private key, which `exits` puts on the
+    edge once and which never travels in a state."""
+
+    model_config = ConfigDict(frozen=True)
+
+    interface: str = Field(min_length=1, max_length=MAX_IFACE_LENGTH, description="The interface on the node: awg0")
+    address: IPv4Interface = Field(description="The interface's address with the users' mask: 172.16.17.1/24")
+    listen_port: int = Field(ge=1, le=MAX_PORT, description="The UDP port the users dial")
+    masking: Masking = Field(description="The masking parameters, the home entry's")
+    peers: list[UserPeer] = Field(description="The users' devices, sorted by public key")
+    suspended: list[IPv4Address] = Field(
+        default_factory=list,
+        description="The addresses of paused users, sorted: their peers stay, and nothing they send passes (the home entry's cascade_susp)",
+    )
+
+
+class Forward(BaseModel):
+    """A service of the home entry on the users' address that the edge forwards into the link, the user's source kept."""
+
+    model_config = ConfigDict(frozen=True)
+
+    protocol: Protocol = Field(description="TCP or UDP")
+    port: int = Field(ge=1, le=MAX_PORT, description="The port, the same on both sides")
+
+
+class RoutingState(BaseModel):
+    """What the edge sends home through the link rather than out of its own WAN."""
+
+    model_config = ConfigDict(frozen=True)
+
+    home_networks: list[IPv4Network] = Field(description="The home country's networks with the cascade's extra ones, collapsed and sorted")
+    home_address: IPv4Address = Field(description="The home entry's address on the users' network: DNS and the app API answer there")
+    forwards: list[Forward] = Field(description="What on the home address is forwarded into the link: DNS and the app API, sorted")
+
+
 class NodeState(BaseModel):
     """Everything a node is to be. `version` is the sha256 of the canonical JSON of the rest:
     the same inputs give the same version, any changed input a new one."""
@@ -85,11 +175,29 @@ class NodeState(BaseModel):
     link: LinkState = Field(description="Its link to the entry")
     firewall: FirewallState = Field(description="Its firewall")
     stats: StatsState = Field(description="Its stats service")
+    users: UsersState | None = Field(default=None, description="An edge's users' interface; None (and left out) on an exit")
+    routing: RoutingState | None = Field(default=None, description="What an edge sends home; None (and left out) on an exit")
+
+    @model_serializer(mode="wrap")
+    def _without_edge_parts(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An exit's state has no users and no routing, not even as null: its JSON and its version are what they were
+        before the edge existed."""
+        shape: dict[str, Any] = handler(self)
+        return {key: value for key, value in shape.items() if key not in EDGE_PARTS or value is not None}
 
     @classmethod
-    def sealed(cls, role: NodeRole, link: LinkState, firewall: FirewallState, stats: StatsState) -> NodeState:
+    def sealed(
+        cls,
+        role: NodeRole,
+        link: LinkState,
+        firewall: FirewallState,
+        stats: StatsState,
+        *,
+        users: UsersState | None = None,
+        routing: RoutingState | None = None,
+    ) -> NodeState:
         """The state with its version computed."""
-        body = {"schema": SCHEMA, "role": role, "link": link, "firewall": firewall, "stats": stats}
+        body = {"schema": SCHEMA, "role": role, "link": link, "firewall": firewall, "stats": stats, "users": users, "routing": routing}
         unsealed = cls.model_validate({"version": "0" * DIGEST_LENGTH, **body})
         return unsealed.model_copy(update={"version": unsealed.digest()})
 

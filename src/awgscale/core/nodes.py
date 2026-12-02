@@ -10,3 +10,11 @@ class NodeMode(StrEnum):
 
     OBSERVE = "observe"
     APPLY = "apply"
+
+
+class ExitRole(StrEnum):
+    """What a server behind an exit is, as its record says: an exit only, or an exit that is also an entry
+    for people abroad. None in a record (one from before the roles) is an exit."""
+
+    EXIT = "exit"
+    EDGE = "edge"

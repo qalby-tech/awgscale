@@ -44,6 +44,7 @@ class ControlService:
         self.__said = SaidOnce(log, "compile")
         self.__states: dict[int, NodeState] = {}
         self.__errors: dict[int, str] = {}
+        self.__roles: dict[int, NodeRole] = {}
         self.__link_addresses: dict[int, IPv4Address] = {}
         self.__public_ssh: dict[int, PublicSsh] = {}
         self.__compiled: datetime | None = None
@@ -76,6 +77,7 @@ class ControlService:
         after = {index: state.version for index, state in states.items() if index in known}
         self.__states = {index: states[index] for index in after}
         self.__errors = dict(compiled.errors)
+        self.__roles = dict(compiled.roles)
         self.__link_addresses = dict(compiled.link_addresses)
         self.__public_ssh = dict(compiled.public_ssh)
         self.__compiled = self.__clock()
@@ -158,7 +160,7 @@ class ControlService:
             reported = self.__reports.last(index)
             summaries.append(NodeSummary(
                 index=index,
-                role=NodeRole.EXIT,
+                role=self.__roles.get(index) or (state.role if state else NodeRole.EXIT),
                 version=state.version if state else None,
                 error=self.__errors.get(index),
                 applied=reported.report.applied if reported else None,

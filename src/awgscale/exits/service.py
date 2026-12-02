@@ -166,6 +166,7 @@ class ExitsService:
             ssh_port=request.ssh_port,
             added=mine.added if mine else None,
             node_mode=mine.node_mode if mine and mine.node_mode else self.__settings.node_mode,
+            role=mine.role if mine else None,
         )
         await self.__start(JobKind.ADD, request.index, node, request.password, name=request.name, weight=request.weight)
         return Started()

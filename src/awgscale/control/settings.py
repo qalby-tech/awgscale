@@ -5,7 +5,7 @@ from functools import lru_cache
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from awgscale.watch.places import DEFAULT_DIR
@@ -42,6 +42,13 @@ class ControlSettings(BaseSettings):
         validation_alias="EXITS_STATS_PORT",
         description="Where an exit's stats service listens, inside its link: the exits service's own setting, so the two never differ",
     )
+    users_conf: Path | None = Field(
+        default=None,
+        validation_alias="EXITS_CLIENT_CONF",
+        description="The users' tunnel file an edge's users' interface is compiled from; by default <CLIENT_IF>.conf in the links' directory "
+        "(the exits service's own setting, so the two never differ)",
+    )
+    app_api_port: int = Field(default=8088, ge=1, le=65535, description="Where the app API answers on the entry's users' address (Traefik's entrypoint): an edge forwards it home")
     ca_key: Path = Field(default=Path("/pki/ca.key"), description="The CA's private key (made by ca-init; mounted in no other container)")
     ca_cert: Path = Field(default=Path("/pki/ca.crt"), description="The CA's certificate: the nodes' certificates are checked against it")
     server_key: Path = Field(default=Path("/pki/control.key"), description="The service's own private key (made by ca-init)")
@@ -50,6 +57,13 @@ class ControlSettings(BaseSettings):
     cert_days: int = Field(default=825, ge=1, description="Days a certificate signed by the CA is valid")
     poll_seconds: float = Field(default=60, gt=0, description="How long GET /v1/state waits for a new version before it answers 304")
     compile_seconds: float = Field(default=15, gt=0, description="Seconds between two compiles of the nodes' states")
+
+
+    @field_validator("users_conf", mode="before")
+    @classmethod
+    def _unset_when_empty(cls, value: object) -> object:
+        """EXITS_CLIENT_CONF= (as .env.example has it) is not the current directory: it is the default."""
+        return None if value == "" else value
 
 
 @lru_cache
