@@ -104,6 +104,53 @@ reaches control only over the link).
 Tests: compile per role (golden JSON), long poll and 304, a node that starts with no entry, a firewall
 change that cuts the link and is rolled back, a two-exit `tests/stack.sh` run with `control` stopped.
 
+## Stage 2: `edge`, an exit that is also an entry for people abroad (~1 week)
+
+Decisions (owner, 2026-12-02): DNS of people on an edge is the home entry's AdGuard, over the link;
+home sites go through the home entry; when the home entry is away they go direct from the edge;
+the stock-client name of the edges is `eu.<domain>`.
+
+### What an edge does
+
+* **The users' interface** `awg0`, `172.16.17.1/24`: the same server key, port and obfuscation
+  params as the home entry's, and the same peers (public key, PSK, tunnel address). A user's config
+  for an edge differs only in `Endpoint` (`eu.<domain>`), so the app can switch by changing that one
+  line (stage 3). The edge gets no user's private key: they are for showing configs, on the panel.
+* **Routing.** From `awg0`: home networks (the `ru` set and the home sites' addresses) into `awgc`,
+  to the home entry, with the user's own source address (no masquerade: AdGuard and the app API
+  know a user by it); everything else out of the edge's WAN, masqueraded. When the link is down the
+  home part goes direct as well (decision above).
+* **DNS and the app API.** `172.16.17.1:53` and `:8088` on the edge are forwarded into `awgc` to the
+  same address on the home entry, the user's source kept. When the link is down, DNS falls to a
+  public resolver (no ad blocking meanwhile) and the app API does not answer.
+* **Firewall.** The users' UDP port opens to everyone; the rest stays as on an exit.
+
+### What the home entry does for an edge
+
+* Packets that come in on `awgkN` from `172.16.17.0/24` are marked by their connection (connmark
+  `0x2NN`); the replies are routed back into `awgkN` by that mark, not to the local `awg0` that owns
+  the subnet. Home traffic from an edge leaves through the entry's WAN (masqueraded, as now), DNS
+  and the app API answer as for a local user. `rp_filter` is loose already (2).
+* The link's peer on the edge side gets `AllowedIPs = 0.0.0.0/0` with `Table = off`: the edge sends
+  only what its rules mark into the link.
+
+### The state
+
+`NodeState` role `edge` = the exit's (link, firewall, stats) plus `users` (port, params, the peers;
+the server's private key is put on the edge once by `exits` over SSH, like the link's own key) and
+`routing` (the home sets' sources, the link's index). `control` compiles the peers from Postgres
+(`users`), so a new user reaches the edges within one compile.
+
+### Slices
+
+1. `control`: the edge state, golden tests.
+2. `node`: `awg0` by `awg syncconf`, the rules (marks, NAT, the forwards to the entry, the fall-back
+   when the link is down); kernel tests with a stand-in entry.
+3. `watch` on the entry: the connmark and the routes back for each edge link; kernel tests.
+4. `exits`: role per exit (exit | edge), the server key on the edge; panel: role on the Servers page,
+   the "Заграница" config for a user (panel, bot, app). `eu.<domain>`: A records by hand for now.
+5. exit3-de as edge with the owner's device only; then everyone who asks; then exit1.
+
 ## Later stages
 
 2. `edge` role on exit1 and exit3 (~1 week).
