@@ -31,6 +31,7 @@ from .client import ControlClient
 from .errors import ApplyFailed, ControlAway
 from .firewall import Firewall
 from .link import Link, LinkChange, LinkCounters
+from .memory import give_back
 from .models import EdgeKept, Rejected, Trial
 from .routing import Path as HomePath
 from .routing import Routing, RoutingChange
@@ -465,6 +466,7 @@ class NodeAgent:
             elif self.mode is NodeMode.OBSERVE and self.__latest is not None:
                 await self.__describe(self.__latest)
         await self.report()
+        give_back()
 
     # ── what runs for the life of the process ───────────────────────────────
 

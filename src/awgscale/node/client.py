@@ -34,15 +34,24 @@ class ControlClient:
         self.__settings = settings
         self.__transport = transport
         self.__poller: httpx.AsyncClient | None = None
+        self.__made: ssl.SSLContext | None = None
+        self.__stamp: tuple[int, ...] = ()           # the files' st_mtime_ns when __made was made
 
     def __context(self) -> ssl.SSLContext:
-        """Read anew for each new connection: a renewed certificate is taken without a restart."""
+        """Read anew when one of its files changed: a renewed certificate is taken without a restart. Made once
+        otherwise: a context made for every report leaves the heap of an older glibc ever more fragmented."""
         settings = self.__settings
+        files = (settings.ca_cert, settings.cert, settings.key)
         try:
+            stamp = tuple(path.stat().st_mtime_ns for path in files)
+            if self.__made is not None and self.__stamp == stamp:
+                return self.__made
             context = ssl.create_default_context(cafile=str(settings.ca_cert))
             context.load_cert_chain(str(settings.cert), str(settings.key))
         except (OSError, ssl.SSLError) as e:
             raise ControlAway(f"the certificates cannot be read: {e}") from None
+        self.__made = context
+        self.__stamp = stamp
         return context
 
     def __client(self, timeout: httpx.Timeout) -> httpx.AsyncClient:

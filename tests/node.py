@@ -969,6 +969,27 @@ ok("rp_filter" in (call(node.build_report())[0].error or "") and changing() == [
    "rp_filter строгий: edge не применяется (ответы из дома отбрасывались бы), ничего не тронуто", call(node.build_report())[0].error)
 stop_agents()
 
+
+# the TLS context: made once, made anew when a certificate file changes ──────────
+CONTEXTS = []
+
+
+class Counted(Gate):
+    def __init__(self, context):
+        CONTEXTS.append(context)
+        super().__init__(context)
+
+
+node, client = agent(NodeMode.OBSERVE, transport=Counted)
+call(node.report())
+call(node.report())
+ok(len(CONTEXTS) == 2 and CONTEXTS[0] is CONTEXTS[1], "один TLS-контекст на все отчёты", len(CONTEXTS))
+stamp = os.stat(NODE_CERT).st_mtime_ns + 1_000_000_000
+os.utime(NODE_CERT, ns=(stamp, stamp))
+call(node.report())
+ok(CONTEXTS[-1] is not CONTEXTS[0], "сертификат обновлён: контекст прочитан заново")
+stop_agents()
+
 STATS.shutdown()
 shutil.rmtree(T, ignore_errors=True)
 print(f"\n{PASS} of {PASS + FAIL} checks passed")
