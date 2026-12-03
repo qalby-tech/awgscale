@@ -54,7 +54,8 @@ run(async () => {
   ok(J(sent.map(x => [x.method, x.path, x.body])) === J([["POST", "/api/exits/mode", { index: 1, mode: "apply" }]]), "«Применение» sends the exit and the mode, once: " + J(sent));
   await wait(page, () => (document.querySelector("#agentMode button[aria-pressed=true]") || {}).textContent === "Применение");
   f = await form();
-  ok(synced && f.pressed.join() === "Применение" && f.values["Статус"] === "Синхронизирован" && f.pending.length === 0, "after the switch the row and the form say so, nothing is left to change: " + J(f));
+  ok(synced && f.pressed.join() === "Применение" && f.values["Статус"] === "Синхронизирован" && f.pending.length === 0
+    && f.labels[f.labels.length - 1] === "Применено", "after the switch the row and the form say so, «Применено» in place of «Изменения», nothing is left to change: " + J(f));
   const job = await page.evaluate(() => (document.querySelector("#exitJob .card-title") || {}).textContent);
   ok(job === "Смена режима агента exit1-nl — готово", "the job card names the switch: " + J(job));
   const again = (await changes()).length;

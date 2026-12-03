@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 
 import { ago, fmtBytes, num } from "@/lib/format";
-import type { Exit, ExitAgent, NodeMode } from "@/lib/types";
+import { type Exit, type ExitAgent, NodeMode } from "@/lib/types";
 import { jobRunning, openAgent, setExitMode, useExits } from "@/store/exits";
 import { Dot, IconButton } from "@/ui/controls";
 import { IconName } from "@/ui/Icon";
@@ -94,7 +94,7 @@ export function AgentForm({ exit, agent, control, now }: AgentFormProps) {
         {agent.trial ? <Row label="Файрвол">на проверке</Row> : null}
       </div>
       <div className="agent-field">
-        <span className="agent-label">Изменения</span>
+        <span className="agent-label">{agent.mode === NodeMode.Apply ? "Применено" : "Изменения"}</span>
         {agent.pending.length ? (
           <ul className="agent-pending" id="agentPending">
             {agent.pending.map(change => (
