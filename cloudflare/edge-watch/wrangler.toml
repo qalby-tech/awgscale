@@ -1,0 +1,13 @@
+# The watch over the edges' name: once a minute each address of the name is asked for its SSH banner; one
+# that does not answer is taken out of the name and put back when it answers again. The site's values
+# (EDGE_HOST, ZONE_ID, DRY_RUN) and the token (DNS_TOKEN) are given by build.sh deploy, never kept here.
+name = "awgscale-edge-watch"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true

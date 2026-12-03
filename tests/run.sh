@@ -71,6 +71,8 @@ if [ $# -eq 0 ]; then
     (cd "$HERE/.." && uv run -q python tests/control.py) </dev/null 2>&1 | grep -vE '^ok ' || rc=1
     echo "── node.py"
     (cd "$HERE/.." && uv run -q python tests/node.py) </dev/null 2>&1 | grep -vE '^ok ' || rc=1
+    echo "── edge-watch (the Cloudflare Worker over the edges' name)"
+    bash "$HERE/../cloudflare/edge-watch/build.sh" 2>&1 | grep -E '^not ok|error' && rc=1
     echo "── keeper.py"
     (cd "$HERE/.." && uv run -q python tests/keeper.py) | grep -vE '^ok ' || rc=1
     echo "── dnsgate.py"

@@ -159,6 +159,11 @@ the server's private key is put on the edge once by `exits` over SSH, like the l
 4. `exits`: role per exit (exit | edge), the server key on the edge; panel: role on the Servers page,
    the "Заграница" config for a user (panel, bot, app). `eu.<domain>`: A records by hand for now.
 5. exit3-de as edge with the owner's device only; then everyone who asks; then exit1.
+6. `cloudflare/edge-watch`: a Worker run once a minute reads the SSH banner of each A record of the
+   edges' name (3 attempts); one that never answers is renamed to `edge-parked.<name>` and renamed back
+   once it answers every attempt. Nobody answering changes nothing, so the name is never emptied; records
+   it did not park are never touched; TTL 60. It proves the server is up, not its `awg0`: a client moves
+   on its next connect (resolved anew), not mid-session.
 
 ## Later stages
 
