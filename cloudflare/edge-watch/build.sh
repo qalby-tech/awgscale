@@ -12,8 +12,8 @@ ROOT=$(cd "$HERE/../.." && pwd)
 IMAGE=${NODE_IMAGE:-node:22-alpine}
 TOKEN_FILE=${CLOUDFLARE_TOKEN_FILE:-$HOME/.config/awgscale/cloudflare-token}
 CF=https://api.cloudflare.com/client/v4
-run() {
-    docker run --rm --user "$(id -u):$(id -g)" -v "$HERE":/app -w /app -e HOME=/tmp \
+run() {                   # stdin is passed on (the token to `wrangler secret put`)
+    docker run --rm -i --user "$(id -u):$(id -g)" -v "$HERE":/app -w /app -e HOME=/tmp \
         -e npm_config_update_notifier=false -e WRANGLER_SEND_METRICS=false \
         ${CLOUDFLARE_API_TOKEN:+-e CLOUDFLARE_API_TOKEN} ${CLOUDFLARE_ACCOUNT_ID:+-e CLOUDFLARE_ACCOUNT_ID} "$IMAGE" "$@"
 }
