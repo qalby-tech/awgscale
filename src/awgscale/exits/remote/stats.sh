@@ -4,6 +4,8 @@
 # address inside the tunnel), PORT.
 set -euo pipefail
 : "${ADDR:?}" "${PORT:?}"
+# the link may be coming back up after the firewall step: its address is waited for a while
+for _ in $(seq 1 20); do ip -4 -o addr | grep -q " $ADDR/" && break; sleep 1; done
 ip -4 -o addr | grep -q " $ADDR/" || { echo "@@ERR на сервере нет адреса $ADDR — туннель не поднят"; exit 1; }
 cd /opt/vpn-exit-stats
 docker build -q -t vpn-exit-stats:local . >/dev/null 2>&1 || { echo "@@ERR образ мониторинга не собрался"; exit 1; }
