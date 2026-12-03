@@ -113,6 +113,7 @@ class NodeAgent:
         self.__retry: NodeState | None = None        # apply: a state whose apply failed, tried again
         self.__error: str | None = None
         self.__pending: list[str] = []
+        self.__stats_client: httpx.AsyncClient | None = None
 
     @property
     def mode(self) -> NodeMode:
@@ -399,9 +400,11 @@ class NodeAgent:
         if state is None:
             return None
         url = f"http://{state.stats.address}:{state.stats.port}{STATS_PATH}"
+        if self.__stats_client is None:
+            # one client for the life of the process, and no certificates: the stats service is plain HTTP
+            self.__stats_client = httpx.AsyncClient(verify=False, timeout=self.__settings.stats_timeout_seconds)
         try:
-            async with httpx.AsyncClient(timeout=self.__settings.stats_timeout_seconds) as client:
-                answer = await client.get(url)
+            answer = await self.__stats_client.get(url)
         except httpx.HTTPError:
             return False
         return answer.is_success
