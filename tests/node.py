@@ -982,14 +982,10 @@ with open(os.path.join(PROC, "net", "ipv4", "conf", "all", "rp_filter"), "w") as
     f.write("0\n")
 
 
-def free_port():
-    with socket.socket() as probe_socket:
-        probe_socket.bind(("127.0.0.1", 0))
-        return probe_socket.getsockname()[1]
-
-
 DNS_PORT = free_port()
 WEB_PORT = free_port()
+while WEB_PORT == DNS_PORT:                 # the name answers on TCP too: one port for both and the web pass cannot bind
+    WEB_PORT = free_port()
 GEO_STATE = NodeState.sealed(
     role=NodeRole.EDGE, link=EDGE.link, firewall=EDGE.firewall, stats=EDGE.stats, users=EDGE.users, routing=EDGE.routing,
     dns=DnsState(zones=["net.example.org"], home="127.0.0.2", edges=[EdgeTarget(address="127.0.0.1", ssh_port=free_port())], nameservers=["ns1.example.org"]),
@@ -1024,7 +1020,10 @@ async def through_web():
     reader, writer = await asyncio.open_connection("127.0.0.1", WEB_PORT)
     writer.write(b"hello")
     await writer.drain()
-    back = await asyncio.wait_for(reader.read(100), 3)
+    try:
+        back = await asyncio.wait_for(reader.read(100), 3)
+    except TimeoutError:
+        back = b"(nothing in 3 s)"
     writer.close()
     return back
 
