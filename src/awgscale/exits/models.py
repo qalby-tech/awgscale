@@ -156,6 +156,7 @@ class StepKey(StrEnum):
     ROLE = "role"
     SYNC = "sync"
     EDGE_KEY_GONE = "edge-key-gone"
+    APPLIED = "applied"
 
 
 class StepState(StrEnum):

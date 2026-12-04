@@ -416,7 +416,8 @@ plan()
 r, job = run(S.op_update, {"index": 2, "reboot": False, "name": "exit3-de"})
 ok(job["state"] == "done" and whats()[0] == "login" and "update.sh" in whats() and "reboot" not in whats() and [s["state"] for s in job["steps"] if s["key"] == "reboot"] == ["skip"] and job.get("reboot_needed") is True
    and "link.sh" not in whats() and "key" not in whats(), "обновление без перезагрузки: пакеты, модуль, файрвол, мониторинг; туннель не пересоздаётся; сказано, что перезагрузка нужна", [job, whats()])
-ok(job["steps"][-1]["key"] == "node" and whats()[-1] == "node.sh:install" and "image" not in whats(), "обновление кончается агентом узла: он переустановлен, образ тот же — не отправлен", whats())
+ok([s["key"] for s in job["steps"]][-2:] == ["node", "applied"] and job["steps"][-1]["state"] == "skip" and whats()[-1] == "node.sh:install" and "image" not in whats(),
+   "обновление кончается агентом узла: он переустановлен, образ тот же — не отправлен; агент не применяет — «Состояние» пропущено", [job["steps"], whats()])
 plan()
 r, job = run(S.op_update, {"index": 2, "reboot": True})
 ok(job["state"] == "done" and "reboot" in whats() and whats().index("reboot") < whats().index("after-reboot") < whats().index("firewall.sh:arm") and job.get("reboot_needed") is False,
@@ -453,8 +454,9 @@ ok("firewall.sh:arm" not in whats() and "firewall.sh:keep" not in whats() and "s
 node_said("b" * 64, error="iptables: Bad rule")
 plan()
 r, job = run(S.op_update, {"index": 2})
-ok(job["state"] == "failed" and [s["key"] for s in job["steps"] if s["state"] == "fail"] == ["firewall"] and "iptables: Bad rule" in job["error"]
-   and "firewall.sh:arm" not in whats() and "stats.sh" not in whats(), "агент не применил состояние: шаг «Файрвол» не прошёл, со словами агента; по SSH файрвол не тронут", [job, whats()])
+ok(job["state"] == "failed" and [s["key"] for s in job["steps"] if s["state"] == "fail"] == ["applied"] and "iptables: Bad rule" in job["error"]
+   and "firewall.sh:arm" not in whats() and "node.sh:install" in whats(),
+   "агент не применил состояние: не прошёл шаг «Состояние» — после установки нового агента, со словами агента; по SSH файрвол не тронут", [job, whats()])
 node_said("b" * 64)
 plan()
 r, job = run(S.op_update, {"index": 2})

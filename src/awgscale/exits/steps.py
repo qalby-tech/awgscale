@@ -166,6 +166,8 @@ PLANS: Mapping[JobKind, tuple[StepPlan, ...]] = {
         StepPlan(StepKey.STATS, "Мониторинг"),
         StepPlan(StepKey.TUNNEL, "Проверка туннеля"),
         StepPlan(StepKey.NODE, "Агент узла"),
+        # after the agent: a new agent may be the only one that reads what control now compiles (a new part of the state)
+        StepPlan(StepKey.APPLIED, "Состояние"),
     ),
     JobKind.CLEAN: (
         StepPlan(StepKey.LOGIN, "Вход на сервер"),
@@ -217,6 +219,7 @@ class JobSteps:
             StepKey.ROLE: self.role,
             StepKey.SYNC: self.sync,
             StepKey.EDGE_KEY_GONE: self.edge_key_gone,
+            StepKey.APPLIED: self.applied,
         }
 
     async def run(self, key: StepKey, work: Work) -> StepState | None:
@@ -281,12 +284,12 @@ class JobSteps:
 
     async def firewall(self, work: Work) -> None:
         """The script is sent either way. The rules: on an exit whose node agent applies, by the agent from the state
-        control compiled (it tries a change and keeps it only while control still reaches the exit's SSH); else by SSH."""
+        control compiled (it tries a change and keeps it only while control still reaches the exit's SSH: the step
+        «Состояние», once the agent is new too); else by SSH."""
         plan = work.plan
         settings = self.__settings
         await self.__ssh.send_file(work.target, settings.remote / "exit-firewall.sh", "/usr/local/sbin/exit-firewall.sh", "755")
-        if work.job.kind is JobKind.UPDATE and work.node.mode is NodeMode.APPLY:
-            await self.__state_applied(work, "агент узла не применил файрвол из состояния")
+        if self.__agent_applies(work):
             return
         stats_rule = stats_firewall_rule(plan.entry_address, plan.exit_address, settings.stats_port)
         await self.__ssh.script(
@@ -297,6 +300,17 @@ class JobSteps:
         if not await self.__ssh.can_login(work.target):
             raise Failed("после включения файрвола сервер не пускает по SSH — правила сами снимутся через две минуты")
         await self.__ssh.script(work.target, "firewall.sh", args="keep", timeout=KEEP_TIMEOUT)
+
+    @staticmethod
+    def __agent_applies(work: Work) -> bool:
+        return work.job.kind is JobKind.UPDATE and work.node.mode is NodeMode.APPLY
+
+    async def applied(self, work: Work) -> StepState | None:
+        """An updated exit whose agent applies runs the state control compiled for it: its firewall too."""
+        if not self.__agent_applies(work):
+            return StepState.SKIP
+        await self.__state_applied(work, "агент узла не применил состояние")
+        return None
 
     async def __state_applied(self, work: Work, failure: str, role: NodeRole | None = None) -> None:
         """Waits for a report made after this moment that says the node runs the version control compiled for it;
