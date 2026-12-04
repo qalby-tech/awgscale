@@ -31,7 +31,7 @@ from .client import ControlClient
 from .errors import ApplyFailed, ControlAway
 from .firewall import Firewall
 from .link import Link, LinkChange, LinkCounters
-from .memory import give_back
+from awgscale.service.memory import give_back
 from .name import Name
 from .models import EdgeKept, Rejected, Trial
 from .routing import Path as HomePath

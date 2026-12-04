@@ -12,6 +12,7 @@ from awgscale.core.clock import utc_now
 from awgscale.core.links import LinkPlan
 from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.service.errors import Refused
+from awgscale.service.memory import give_back, resident
 
 from .agents import agent_of
 from .control import ControlDoor
@@ -31,6 +32,7 @@ log = logging.getLogger("awgscale.exits")
 
 Clock = Callable[[], datetime]
 ERROR_LENGTH = 200
+MIB = 1024 * 1024
 AGENTS_TIMEOUT = 5.0                   # the panel's look at the agents does not wait out a control that hangs
 
 
@@ -124,6 +126,17 @@ class ExitsService:
             log.error("job %s for exit %s lost: %s: %s", job.kind.value, job.index, type(e).__name__, str(e)[:ERROR_LENGTH])
         finally:
             self.__busy.release()
+            self.__give_back()
+
+    @staticmethod
+    def __give_back() -> None:
+        """A job leaves its SSH outputs and TLS connections behind: collected and the heap trimmed, the process back
+        to its size instead of ~16 MB more after each job, until the container's limit killed it mid-job."""
+        before = resident()
+        give_back()
+        after = resident()
+        if before is not None and after is not None:
+            log.info("memory after the job: %d MB, %d MB given back", after // MIB, (before - after) // MIB)
 
     async def __fail(self, job: Job, step: Step, error: str, line: str) -> None:
         step.state = StepState.FAIL
