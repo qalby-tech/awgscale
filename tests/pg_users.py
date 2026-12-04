@@ -78,7 +78,6 @@ from pydantic import SecretStr, ValidationError  # noqa: E402
 
 from awgscale.service.errors import Down, Refused  # noqa: E402
 from awgscale.core import patterns  # noqa: E402
-from awgscale.core.nodes import UserEntry  # noqa: E402
 from awgscale.users import conf as tunnel_conf, device, keys  # noqa: E402
 from awgscale.users.app import app  # noqa: E402
 from apscheduler.schedulers.asyncio import AsyncIOScheduler  # noqa: E402
@@ -157,9 +156,6 @@ class Service:
 
     def op_config(self, name):
         return self.run(self.service.config(AddRequest(name=name).name)).model_dump()
-
-    def op_config_abroad(self, name):
-        return self.run(self.service.config(AddRequest(name=name).name, UserEntry.EU)).model_dump()
 
     def background_pass(self):
         """What the service does by itself when it starts: plans the terms (those already over end at once) and completes the kernel's peers."""
@@ -524,19 +520,7 @@ def t_device():
        and json.loads(zlib.decompress(frame[12:]))["containers"][0]["container"] == "amnezia-awg" and "vpn" not in U.uri_qr_text(p["uri"])[:6],
        "QR для AmneziaVPN — в формате её сканера: метка 1984, один код из одного, внутри те же данные, что в строке vpn://")
     ok(raises(U.op_config, "nobody")[0] == "refused" and raises(U.op_config, "../x")[0] == "refused", "неизвестное или негодное имя — отказ")
-    ok("entry" not in p and "edge" not in p, "без имени входа за границей ответ прежний: ни входа, ни признака")
-    ok(raises(U.op_config_abroad, "carl")[0] == "refused", "конфиг за границу без EXITS_EDGE_HOST — отказ")
-    U.settings.edge_host = "eu.vpn.example"
-    try:
-        home = U.op_config("carl")
-        abroad = U.op_config_abroad("carl")
-    finally:
-        U.settings.edge_host = ""
-    ok(home["edge"] is True and "entry" not in home and abroad["entry"] == "eu" and abroad["edge"] is True, "имя задано: ответ говорит, что есть вход за границей; конфиг за границу назван так")
-    ok(abroad["conf"] == home["conf"].replace("Endpoint = vpn.example:51111", "Endpoint = eu.vpn.example:51111") and "Endpoint = eu.vpn.example:51111" in abroad["conf"],
-       "конфиг за границу отличается одной строкой Endpoint: ключи, порт и маскировка те же")
-    outer = U.uri_json(abroad["uri"])
-    ok(outer["hostName"] == "eu.vpn.example" and outer["containers"][0]["awg"]["last_config"]["hostName"] == "eu.vpn.example", "в строке vpn:// — тоже имя входа за границей")
+    ok("entry" not in p and "edge" not in p, "один конфиг: ни входа, ни признака входа за границей")
 
 
 def t_http():

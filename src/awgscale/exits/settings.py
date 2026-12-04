@@ -52,7 +52,11 @@ class ExitsSettings(BaseSettings):
     node_silent_seconds: float = Field(default=180, gt=0, description="A node whose last report is older than this is shown as silent (it reports every minute)")
     edge_host: str = Field(
         default="",
-        description="The name the users' configs abroad point at (A records: the edges' addresses); empty: no config abroad is offered",
+        description="The edges' own name (configs made before geo DNS point at it): what it resolves to is shown as the edges handed out; empty: no edges",
+    )
+    users_name: str = Field(
+        default="",
+        description="The users' one name, answered by country by geo DNS (the panel shows it beside an edge); empty: no geo DNS",
     )
     edge_lookup_seconds: float = Field(default=60, gt=0, description="How long the edges' name as resolved is shown before it is resolved again")
     node_sync_seconds: float = Field(
@@ -61,11 +65,11 @@ class ExitsSettings(BaseSettings):
         description="How long an update waits for a node that applies to report the state control compiled (a firewall change is tried for two minutes first)",
     )
 
-    @field_validator("edge_host")
+    @field_validator("edge_host", "users_name")
     @classmethod
     def host_or_none(cls, value: str) -> str:
         if value and not HOST_RE.match(value):
-            raise ValueError("EXITS_EDGE_HOST: a DNS name in lower case, or nothing")
+            raise ValueError("EXITS_EDGE_HOST, EXITS_USERS_NAME: a DNS name in lower case, or nothing")
         return value
 
     @property

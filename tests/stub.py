@@ -658,7 +658,7 @@ def route_rule(rule, route, groups=None):
 
 def get(path, q, names=()):
     if path == "/api/exits":
-        edge = {"edge": {"host": S["edge_host"], "addresses": S["edge_addresses"], "port": 58728}} if S["edge_host"] else {}
+        edge = {"edge": {"host": S["edge_host"], "name": "vpn.example", "addresses": S["edge_addresses"], "port": 58728}} if S["edge_host"] else {}
         nodes = {"1": {"address": "198.51.100.38", "managed": True}, "3": {"address": "198.51.100.163", "managed": False}}
         for index, role in S["roles"].items():
             if role == "edge":
@@ -718,13 +718,7 @@ def get(path, q, names=()):
         if m.group(1) not in known():
             return 404, {"ok": False, "error": "такого пользователя нет"}
         px = QR_PX
-        edge = S["edge_host"] and "edge" in S["roles"].values()
-        if q.get("entry") == "eu":
-            if not edge:
-                return 400, {"ok": False, "error": "входа за границей нет"}
-            return 200, {"ok": True, "name": m.group(1), "uri": "vpn://" + "E" * 80, "uri_png": px, "conf": "[Interface]\nPrivateKey = test\n\n[Peer]\nEndpoint = " + S["edge_host"] + ":58728\n",
-                         "conf_png": px, "entry": "eu", "edge": True}
-        return 200, {"ok": True, "name": m.group(1), "uri": "vpn://" + "A" * 80, "uri_png": px, "conf": "[Interface]\nPrivateKey = test\n", "conf_png": px, **({"edge": True} if edge else {})}
+        return 200, {"ok": True, "name": m.group(1), "uri": "vpn://" + "A" * 80, "uri_png": px, "conf": "[Interface]\nPrivateKey = test\n", "conf_png": px}
     return 404, {"ok": False, "error": "not found"}
 
 

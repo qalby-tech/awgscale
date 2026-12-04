@@ -7,7 +7,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from awgscale.agent.commands import AUTO_EXIT, NO_TERM, Command, Switch
-from awgscale.core.nodes import UserEntry
 
 from ..agent import AgentAnswer
 from ..arguments import checked_name, packed
@@ -41,10 +40,8 @@ async def diagnose(agent: Agent, name: Annotated[str, Query()] = "") -> PanelJSO
 
 
 @router.get("/clients/{name:path}/qr", dependencies=LOGGED_IN)
-async def connection_code(name: str, agent: Agent, entry: Annotated[UserEntry, Query()] = UserEntry.RU) -> AgentAnswer:
-    """The config for the home entry, or (entry=eu) for the edges abroad."""
-    chosen = [entry.value] if entry is UserEntry.EU else []
-    return await agent.call(Command.QR, checked_name(name), *chosen, timeout=30)
+async def connection_code(name: str, agent: Agent) -> AgentAnswer:
+    return await agent.call(Command.QR, checked_name(name), timeout=30)
 
 
 # ── changing ─────────────────────────────────────────────────────────────────

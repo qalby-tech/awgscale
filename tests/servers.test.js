@@ -94,8 +94,8 @@ run(async () => {
   let rf = await roleForm();
   ok(!rf.hidden && rf.title === "Роль · exit1-nl" && rf.roles.join() === "Выход,Вход ЕС" && rf.pressed.join() === "Выход" && rf.buttons.join() === "Отмена,Применить" && !rf.applies,
     "«Роль» opens its form: the name, the role as a choice of two with «Выход» pressed, «Отмена» and «Применить» (nothing to apply yet): " + J(rf));
-  ok(rf.labels.join() === "Роль,Имя,DNS,Порт" && rf.hints === 0 && rf.values["Имя"] === "eu.vpn.example" && rf.values["DNS"] === "указывает сюда" && rf.values["Порт"] === "58728/udp" && rf.bad.length === 0,
-    "short labels and nothing that explains; the edges' name, its A record points here, the users' port: " + J(rf));
+  ok(rf.labels.join() === "Роль,Имя,DNS,Порт" && rf.hints === 0 && rf.values["Имя"] === "vpn.example" && rf.values["DNS"] === "отдаётся" && rf.values["Порт"] === "58728/udp" && rf.bad.length === 0,
+    "short labels and nothing that explains; the users' one name, geo DNS hands this edge out, the users' port: " + J(rf));
   await shoot("role.png", await page.$("#exitRole"));
   await page.evaluate(() => [...document.querySelectorAll("#roleChoice button")].find(b => b.textContent === "Вход ЕС").click()); await sleep(200);
   ok((await roleForm()).applies, "another role chosen — «Применить» can be pressed");
@@ -111,36 +111,22 @@ run(async () => {
   await page.reload({ waitUntil: "networkidle0" }); await sleep(500);
   await page.click('#srvBody button[aria-label="Действия с выходом exit1-nl"]'); await sleep(250); await pick(page, "Роль"); await sleep(300);
   rf = await roleForm();
-  ok(rf.pressed.join() === "Вход ЕС" && rf.values["DNS"] === "не указывает" && rf.bad.join() === "не указывает", "the name points elsewhere — «не указывает», marked: " + J(rf));
+  ok(rf.pressed.join() === "Вход ЕС" && rf.values["DNS"] === "не отдаётся" && rf.bad.join() === "не отдаётся", "geo DNS does not hand this edge out — «не отдаётся», marked: " + J(rf));
   await page.evaluate(() => [...document.querySelectorAll("#exitRole .row .btn")].find(b => b.textContent === "Отмена").click()); await sleep(200);
   ok((await roleForm()).hidden, "«Отмена» closes the form");
 
-  // ── the code of a user: to the home entry, or to the edges abroad ──
+  // ── the code of a user: one config, the entry is picked by geo DNS ──
   const users = await open(browser, "users");
   const codeOf = async p => p.evaluate(() => {
     const el = document.getElementById("codePanel");
-    const entry = [...el.querySelectorAll("#codeEntry button")];
-    return { hidden: el.hidden, entries: entry.map(b => b.textContent), pressed: entry.filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.textContent),
-      label: (el.querySelector(".code-entry .agent-label") || {}).textContent, uri: (document.getElementById("codeUri") || {}).value || "", qr: !!el.querySelector("img.qr") };
+    return { hidden: el.hidden, choice: el.querySelectorAll("#codeEntry, .code-entry").length, uri: (document.getElementById("codeUri") || {}).value || "", qr: !!el.querySelector("img.qr") };
   });
   if (!(await users.$('[data-k="anna_phone:code"]'))) { await users.click('#userBlocks .fold[data-k="fold:g00001"]'); await sleep(300); }
   await users.click('[data-k="anna_phone:code"]'); await sleep(600);
-  let cp = await codeOf(users);
-  ok(!cp.hidden && cp.label === "Вход" && cp.entries.join() === "Россия,Заграница" && cp.pressed.join() === "Россия" && /^vpn:\/\/A/.test(cp.uri) && cp.qr,
-    "an edge is there: «Вход: Россия | Заграница» above the code, the home one shown: " + J(cp));
-  await users.evaluate(() => [...document.querySelectorAll("#codeEntry button")].find(b => b.textContent === "Заграница").click());
-  const abroad = await wait(users, () => /^vpn:\/\/E/.test((document.getElementById("codeUri") || {}).value || ""));
-  cp = await codeOf(users);
+  const cp = await codeOf(users);
   const asked = (await apiLog()).filter(x => x.method === "GET" && x.path === "/api/clients/anna_phone/qr").map(x => x.query.entry || "");
-  ok(abroad && cp.pressed.join() === "Заграница" && cp.qr && asked.join() === ",eu", "«Заграница» asks for the code abroad and shows it: " + J([cp, asked]));
+  ok(!cp.hidden && cp.choice === 0 && /^vpn:\/\/A/.test(cp.uri) && cp.qr && asked.join() === "", "an edge is there and still no choice of the entry: one code, asked without one: " + J([cp, asked]));
   await shoot("code-entry.png", await users.$("#codePanel"));
-  await users.evaluate(() => [...document.querySelectorAll("#codeEntry button")].find(b => b.textContent === "Россия").click());
-  ok(await wait(users, () => /^vpn:\/\/A/.test((document.getElementById("codeUri") || {}).value || "")), "«Россия» brings the home code back");
-  await ctl({ set: { roles: { 1: "exit", 3: "exit" } } });
-  await users.click('#codePanel button[aria-label="Закрыть"]'); await sleep(200);
-  await users.click('[data-k="anna_phone:code"]'); await sleep(600);
-  cp = await codeOf(users);
-  ok(!cp.hidden && cp.entries.length === 0 && /^vpn:\/\/A/.test(cp.uri), "no edge — no choice of the entry, the code as before: " + J(cp));
   await users.close();
   await finish(browser, [page]);
 });

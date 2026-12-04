@@ -227,8 +227,17 @@ class EdgeName(BaseModel):
     """The name the users' configs for the edges point at, and where it points now."""
 
     host: str = Field(default="", description="The edges' name (EXITS_EDGE_HOST); empty: none set, no config abroad is offered")
+    name: str = Field(default="", description="The users' one name answered by country (EXITS_USERS_NAME); empty: no geo DNS")
     addresses: list[IPv4Address] | None = Field(default=None, description="Its A records as last resolved; None: no name, or it did not resolve")
     port: int | None = Field(default=None, description="The users' UDP port, the same on the entry and on every edge; None when the users' file has none")
+
+    @model_serializer(mode="wrap")
+    def _without_empty_name(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """No geo DNS: the shape it always had."""
+        shape: dict[str, Any] = handler(self)
+        if not self.name:
+            shape.pop("name", None)
+        return shape
 
 
 class NodesAnswer(BaseModel):

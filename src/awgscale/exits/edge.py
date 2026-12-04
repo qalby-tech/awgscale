@@ -49,4 +49,4 @@ class EdgeLookup:
         host = self.__settings.edge_host
         if not host:
             return EdgeName(port=port)
-        return EdgeName(host=host, addresses=await self.__resolved(host), port=port)
+        return EdgeName(host=host, name=self.__settings.users_name, addresses=await self.__resolved(host), port=port)

@@ -616,6 +616,12 @@ lookup = EdgeLookup(SVC_SETTINGS, resolved)
 ok(S.call(lookup.name(None)).addresses is None, "имя не разрешается — адресов нет (на панели «не указывает»)")
 SVC_SETTINGS.edge_host = ""
 ok(S.call(EdgeLookup(SVC_SETTINGS, resolved).name(51820)) .model_dump() == {"host": "", "addresses": None, "port": 51820}, "имени нет — ничего не спрашивается")
+SVC_SETTINGS.edge_host = "eu.vpn.example.net"
+SVC_SETTINGS.users_name = "vpn.example.net"
+named = S.call(EdgeLookup(SVC_SETTINGS, resolved).name(51820)).model_dump()
+SVC_SETTINGS.edge_host = ""
+SVC_SETTINGS.users_name = ""
+ok(named["name"] == "vpn.example.net" and named["host"] == "eu.vpn.example.net", "DNS по географии: рядом с именем краёв — общее имя пользователей", named)
 SVC_SETTINGS.edge_host = ""
 
 # 8. remove

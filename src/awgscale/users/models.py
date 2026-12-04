@@ -9,7 +9,6 @@ from typing import Annotated, Any, Mapping
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, SerializerFunctionWrapHandler, Strict, model_serializer
 
-from awgscale.core.nodes import UserEntry
 from awgscale.core.patterns import KEY_RE, NAME_RE
 
 
@@ -194,18 +193,6 @@ class DevicePayload(BaseModel):
     uri: str = Field(description="The vpn:// string for the AmneziaVPN app")
     conf_png: str = Field(description="QR picture of the config, base64 PNG")
     uri_png: str = Field(description="QR picture for the AmneziaVPN app's scanner, base64 PNG")
-    entry: UserEntry = Field(default=UserEntry.RU, description="Where this config connects: the home entry, or the edges abroad")
-    edge: bool = Field(default=False, description="A config abroad can be made: the edges' name is set")
-
-    @model_serializer(mode="wrap")
-    def _as_before_the_edges(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """The home entry's config with no edges' name is what it always was: the two fields only when they say something."""
-        shape: dict[str, Any] = handler(self)
-        if self.entry is UserEntry.RU:
-            shape.pop("entry", None)
-        if not self.edge:
-            shape.pop("edge", None)
-        return shape
 
 
 class UsersAnswer(BaseModel):

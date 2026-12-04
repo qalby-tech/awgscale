@@ -32,7 +32,6 @@ import awgscale.exits.api as exits_api  # noqa: E402
 import awgscale.resolver.api as resolver_api  # noqa: E402
 import awgscale.users.api as users_api  # noqa: E402
 import awgscale.watch.api as watch_api  # noqa: E402
-from awgscale.core.nodes import UserEntry  # noqa: E402
 from awgscale.agent.clients.exits import AddBody, ExitsClient  # noqa: E402
 from awgscale.agent.clients.http import ServiceClient, ServiceDown, ServiceRefused  # noqa: E402
 from awgscale.agent.clients.resolver import ResolverClient  # noqa: E402
@@ -107,12 +106,11 @@ class Users:
         self.seen.append(request)
         return UNTIL if request.expires else None
 
-    async def config(self, name, entry=UserEntry.RU):
+    async def config(self, name):
         Mood.act()
         if name != "ann":
             raise Refused("нет такого пользователя")
-        abroad = {"entry": entry, "edge": True} if entry is UserEntry.EU else {}
-        return users_models.DevicePayload(name=name, conf="[Interface]\n", uri="vpn://x", conf_png="QQ==", uri_png="QUI=", **abroad)
+        return users_models.DevicePayload(name=name, conf="[Interface]\n", uri="vpn://x", conf_png="QQ==", uri_png="QUI=")
 
 
 def exit_view(index, state, handshake):
@@ -294,8 +292,6 @@ def t_answer_shapes():
     removed = run(users.remove(["ann", "nobody"]))
     ok(removed.answer == {"ok": False, "results": [{"name": "ann", "status": "removed"}, {"name": "nobody", "status": "not_found"}]} and [one.status for one in removed.results] == ["removed", "not_found"], "удаление: прежний вид", removed)
     ok(run(users.set_expiry(["ann"], None)) == Outcome(True) and Users.seen[-1].expires is None and run(users.set_expiry(["ann"], "12h")).ok is True and Users.seen[-1].expires.count == 12, "срок: «none» уходит сервису как отсутствие срока")
-    abroad = run(users.config("ann", UserEntry.EU))
-    ok(abroad is not None and abroad["entry"] == "eu" and abroad["edge"] is True, "конфиг за границу: вход eu уходит сервису и возвращается в ответе", abroad)
     config = run(users.config("ann"))
     ok(config == {"ok": True, "name": "ann", "conf": "[Interface]\n", "uri": "vpn://x", "conf_png": "QQ==", "uri_png": "QUI="} and run(users.config("nobody")) is None, "конфиг устройства — прежний вид; нет пользователя — None", config)
     Mood.down = True

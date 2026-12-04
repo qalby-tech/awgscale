@@ -202,8 +202,12 @@ the Cloudflare Worker (`cloudflare/edge-watch`) goes away once the name is ours.
 3. Stack: the `geodns` container, UFW 53, Traefik's `proxyProtocol.trustedIPs`; `dig` against
    each server before any delegation; a test zone delegated first.
 4. Delegate `DOMAIN` (Cloudflare: NS records, the A record removed). Rollback: the A record back.
-5. Remove `eu.<domain>` (configs, panel, bot, `EXITS_EDGE_HOST`), the Worker; `ops/switch-entry.sh`
-   moves the home address in `site.env` and redeploys instead of the Cloudflare record.
+5. One config for everyone: the choice of the entry goes from the panel, the bot and the API
+   (`?entry=eu`, `UserEntry`). `eu.<domain>` stays answered by `geodns` (the edges that answer) for
+   the configs made before; `EXITS_EDGE_HOST` stays as the name the panel resolves to show an
+   edge as handed out. Then the Worker and the `eu.<domain>` records in Cloudflare go;
+   `ops/switch-entry.sh` moves the home address in `site.env` and redeploys instead of the
+   Cloudflare record.
 
 ## Later stages
 

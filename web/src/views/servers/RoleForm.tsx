@@ -29,8 +29,8 @@ export function dnsState(edge: EdgeName | undefined, address: string | undefined
 
 const DNS_TEXT: Record<DnsState, string> = {
   [DnsState.None]: NONE,
-  [DnsState.Here]: "указывает сюда",
-  [DnsState.Elsewhere]: "не указывает",
+  [DnsState.Here]: "отдаётся",
+  [DnsState.Elsewhere]: "не отдаётся",
 };
 
 /** A role job on this exit that stopped half way: the same role may be applied again, the job goes on. */
@@ -82,7 +82,7 @@ export function RoleForm({ exit }: { exit: Exit }) {
       </div>
       <div className="agent-kvs">
         <Row label="Имя">
-          <span className="mono">{edge?.host || NONE}</span>
+          <span className="mono">{edge?.name || edge?.host || NONE}</span>
         </Row>
         <Row label="DNS" bad={dns === DnsState.Elsewhere}>
           <Dns state={dns} />

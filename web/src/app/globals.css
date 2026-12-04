@@ -276,7 +276,6 @@ td small{display:block;font-size:12px;line-height:16px;color:var(--muted);font-w
 .srv-more{float:right;margin:-6px -6px -6px 4px}
 .srv-country{font:12px var(--mono);color:var(--muted);margin-left:2px}
 .role-chip{display:inline-block;padding:0 8px;border-radius:6px;background:var(--line3);color:var(--ink2);font-size:12.5px;line-height:24px;white-space:nowrap}
-.code-entry{display:flex;align-items:center;gap:10px}
 .role-chip.edge{background:var(--abroad-soft);color:var(--abroad-ink)}
 .create-row{padding:4px}
 .create-row .input{flex:1 1 200px}

@@ -260,20 +260,11 @@ export enum CodeTab {
   Diag = "diag",
 }
 
-/** Where a user's device connects: the home entry, or the edges abroad. */
-export enum UserEntry {
-  Ru = "ru",
-  Eu = "eu",
-}
-
 export interface CodeData {
   uri?: string;
   uri_png?: string;
   conf?: string;
   conf_png?: string;
-  entry?: UserEntry;
-  /** A config abroad is offered: an exit is an edge and the edges' name is set. */
-  edge?: boolean;
 }
 
 export enum DiagState {
@@ -362,6 +353,8 @@ export interface ExitNode {
 /** The edges' name, where its A records point, and the users' port. */
 export interface EdgeName {
   host: string;
+  /** The users' one name, answered by country (empty: no geo DNS — the edges' own name is shown). */
+  name?: string;
   /** null: no name, or it does not resolve. */
   addresses: string[] | null;
   port: number | null;

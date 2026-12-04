@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from awgscale.core.nodes import UserEntry
 
 from ..clients.http import ServiceDown, ServiceRefused
 from ..clients.users import UsersClient
@@ -118,9 +117,9 @@ class UsersService:
             return Outcome(False, "сервис пользователей не отвечает")
         return Outcome(True)
 
-    async def config(self, name: str, entry: UserEntry = UserEntry.RU) -> dict[str, Any] | None:
+    async def config(self, name: str) -> dict[str, Any] | None:
         try:
-            payload = await self.__client.config(name, entry)
+            payload = await self.__client.config(name)
         except (ServiceDown, ServiceRefused):
             return None
         return payload.model_dump() if payload else None

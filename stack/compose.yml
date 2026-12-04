@@ -293,7 +293,6 @@ services:
     command: ["python", "-m", "awgscale.users"]
     environment:
       USERS_ENDPOINT: "${DOMAIN:?set in /opt/vpn-stack/.env}"
-      EXITS_EDGE_HOST: "${EDGE_HOST:-}"     # the name of the configs abroad (site.env); empty: none offered
       USERS_BIND: "127.0.0.1"
       USERS_PORT: "8790"
       USERS_IFACE: "awg0"
@@ -570,6 +569,7 @@ services:
       EXITS_NODE_IMAGES: /node-images
       EXITS_NODE_MODE: observe
       EXITS_EDGE_HOST: "${EDGE_HOST:-}"     # the name the users' configs abroad point at (site.env)
+      EXITS_USERS_NAME: "${GEODNS_NAMESERVERS:+${DOMAIN}}"    # the users' one name, when geo DNS answers it
     # measured: about 58 MB at rest; a job runs ssh beside it
     mem_limit: 192m
     read_only: true

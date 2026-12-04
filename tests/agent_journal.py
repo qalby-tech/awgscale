@@ -109,15 +109,14 @@ def t_validation():
        and all(commands.parse(["exit-role", "3", wrong]) is None for wrong in ("Edge", "entry", "", "edge\n")) and commands.parse(["exit-role", "0", "edge"]) is None
        and commands.parse(["exit-role-set", "3"]) is None and commands.parse(["exit-role", "3", "edge", "x"]) is None,
        "exit-role и exit-role-set: номер выхода и роль (exit или edge)")
-    ok(commands.parse(["qr", "ann", "eu"]) is not None and commands.parse(["qr", "ann", "ru"]) is not None and commands.parse(["qr", "ann"]) is not None
-       and commands.parse(["qr", "ann", "de"]) is None and commands.parse(["qr", "ann", "eu", "x"]) is None,
-       "qr: имя и, если нужно, вход (ru или eu)")
+    ok(commands.parse(["qr", "ann"]) is not None and commands.parse(["qr", "ann", "eu"]) is None and commands.parse(["qr"]) is None,
+       "qr: только имя (вход выбирает DNS по географии)")
     passed = [commands.parse(case) is not None for case in cases]
     valid = [case for case, through in zip(cases, passed) if through]
     seen, expected = as_golden("validation", digest(passed))
     ok(seen == expected and len(valid) > 2000, f"{len(cases)} запросов (из них пропущено {len(valid)}): разбор пропускает ровно записанные", [seen, expected])
     valid += [["clients", "A" * 8000], ["day", "1763300000"], ["traffic"], ["country-set", "kz"], ["app-me", "172.16.17.14"], ["app-exits"], ["app-exit", "172.16.17.14", "auto"], ["app-filter", "172.16.17.14", "pro"], ["app-route", "172.16.17.14", "all"], ["rule-route", "eyJjaGFuZ2VzIjogW119"], ["rules-get"], ["exit-country", "3", "nl"], ["exit-country", "3", "auto"],
-              ["exit-mode", "3", "apply"], ["exits-agents"], ["exit-role", "3", "edge"], ["exit-role-set", "3", "exit"], ["qr", "ann", "eu"]]
+              ["exit-mode", "3", "apply"], ["exits-agents"], ["exit-role", "3", "edge"], ["exit-role-set", "3", "exit"], ["qr", "ann"]]
     ok(all(commands.parse(case).to_args() == case for case in valid), "пропущенный запрос передаётся команде теми же аргументами, что пришли")
     ok({command.value for command in commands.REQUESTS} == {case[0] for case in valid}, "у каждой команды сокета есть своя модель, и каждая встретилась в выборке",
        sorted({command.value for command in commands.REQUESTS} - {case[0] for case in valid}))

@@ -576,29 +576,13 @@ def t_commands():
     ok(bot.say("/key carl")[0]["text"] == "Не получилось: нет такого пользователя", "/key неизвестному — отказ агента")
     ok(bot.say("/key")[0]["text"] == "Формат: /key имя" and bot.say("/key a b")[0]["text"] == "Формат: /key имя", "/key без имени или с двумя — подсказка")
 
-    print("\n— вход: Россия или Заграница")
+    print("\n— вход: один конфиг, вход выбирает DNS")
     AG.answers["qr"] = {"ok": True, "name": "carl", "conf": "[Interface]\nPrivateKey = x\n", "uri": "vpn://AAA", "uri_png": png, "conf_png": png}
     sent = bot.say("/key carl")
-    ok("reply_markup" not in sent[-1], "входа за границей нет — файл без кнопок, как прежде", sent[-1].get("reply_markup"))
-    AG.answers["qr"] = dict(AG.answers["qr"], edge=True)
-    sent = bot.say("/key carl")
-    markup = json.loads(sent[-1]["reply_markup"])
-    ok(sent[-1]["method"] == "sendDocument" and markup == {"inline_keyboard": [[{"text": "Россия", "callback_data": "entry:ru:carl"}, {"text": "Заграница", "callback_data": "entry:eu:carl"}]]}
-       and sent[-1]["caption"] == "Файл для AmneziaWG и WG Tunnel" and sent[0]["caption"] == "carl: QR для приложения AmneziaVPN",
-       "есть вход за границей — под файлом кнопки «Россия» и «Заграница», тексты прежние", markup)
+    ok(sent[-1]["method"] == "sendDocument" and "reply_markup" not in sent[-1] and sent[-1]["caption"] == "Файл для AmneziaWG и WG Tunnel"
+       and sent[0]["caption"] == "carl: QR для приложения AmneziaVPN", "файл без кнопок «Россия | Заграница», тексты прежние", sent[-1].get("reply_markup"))
     AG.asked.clear()
-    sent = bot.press("entry:eu:carl")
-    ok(AG.commands() == [["qr", "carl", "eu"]] and [c["method"] for c in sent] == ["answerCallbackQuery", "sendPhoto", "sendMessage", "sendDocument"]
-       and sent[1]["caption"] == "carl: QR для приложения AmneziaVPN · Заграница" and "reply_markup" in sent[-1],
-       "«Заграница»: код за границу — QR (подписан), строка и файл с теми же кнопками", [AG.commands(), sent])
-    AG.asked.clear()
-    bot.press("entry:ru:carl")
-    ok(AG.commands() == [["qr", "carl"]], "«Россия»: домашний код, как /key", AG.commands())
-    AG.asked.clear()
-    ok([c["method"] for c in bot.press("entry:eu:bad name")] == ["answerCallbackQuery"] and AG.asked == [], "негодное имя в кнопке — нажатие принято, к агенту не идём")
-    ok([c["method"] for c in bot.press("entry:de:carl")] == ["answerCallbackQuery"] and AG.asked == [], "вход не из двух — к агенту не идём")
-    AG.answers["qr"] = {"ok": False, "error": "входа за границей нет"}
-    ok(bot.press("entry:eu:carl")[-1]["text"] == "Не получилось: входа за границей нет", "edge больше нет — отказ агента его словами")
+    ok([c["method"] for c in bot.press("entry:eu:carl")] == ["answerCallbackQuery"] and AG.asked == [], "кнопка старого сообщения — нажатие принято, к агенту не идём")
 
     print("\n— /del")
     AG.asked.clear()

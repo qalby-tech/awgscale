@@ -24,11 +24,6 @@ class UsersSettings(BaseSettings):
     bind: IPv4Address = Field(default=IPv4Address("127.0.0.1"), description="Address the service listens on")
     port: int = Field(default=8790, ge=1, le=65535, description="Port the service listens on")
     endpoint: str = Field(default="", description="The name devices connect to; the service does not start without it")
-    edge_host: str = Field(
-        default="",
-        validation_alias="EXITS_EDGE_HOST",
-        description="The name devices connect to abroad (the edges): the exits service's own setting, so the two never differ; empty: no config abroad",
-    )
     description: str = Field(default="AWG Server", description="How the server is called in the AmneziaVPN app")
     dns: IPv4Address = Field(default=IPv4Address("172.16.17.1"), description="The DNS server devices are given")
     keepalive: int = Field(default=33, ge=0, le=65535, description="PersistentKeepalive of the devices, seconds")

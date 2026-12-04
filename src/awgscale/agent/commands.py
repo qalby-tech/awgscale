@@ -14,7 +14,7 @@ from typing import Annotated, ClassVar, Literal, Self, Sequence, get_args, get_o
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, Strict, ValidationError
 
-from awgscale.core.nodes import ExitRole, NodeMode, UserEntry
+from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.core.patterns import EXIT_NAME_RE, HOST_RE, NAME_RE, URL_PATH_RE
 from awgscale.watch.conf import RouteMode
 
@@ -320,7 +320,6 @@ class Qr(CommandRequest):
     command = Command.QR
 
     name: UserName = Field(description="Whose connection code")
-    entry: UserEntry | None = Field(default=None, description='Where the device connects: "ru" (the home entry, as when left out) or "eu" (the edges abroad)')
 
 
 class Diag(CommandRequest):

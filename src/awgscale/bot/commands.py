@@ -8,11 +8,10 @@ import urllib.parse
 from enum import StrEnum
 from typing import Awaitable, Callable
 
-from awgscale.core.nodes import UserEntry
 
 from .agent import Agent, AgentError
 from .format import escaped
-from .models import CallbackQuery, DeviceKey, Group, InviteRequest, Message
+from .models import CallbackQuery, Group, InviteRequest, Message
 from .settings import BotSettings
 from .stats import Sampler
 from .telegram import Admin, Attachment, Button, Keyboard, MenuCommand, Telegram
@@ -60,12 +59,10 @@ class Callback(StrEnum):
 
     CANCEL = "cancel"
     DELETE = "del"
-    ENTRY = "entry"
 
 
 DELETE_PREFIX = Callback.DELETE + ":"
-ENTRY_PREFIX = Callback.ENTRY + ":"                 # entry:eu:alice — the config of alice again, to the edges abroad
-ENTRY_NAMES = {UserEntry.RU: "Россия", UserEntry.EU: "Заграница"}
+OLD_ENTRY_PREFIX = "entry:"                         # entry:eu:alice — the buttons of the choice of the entry, gone with geo DNS
 
 MENU = [
     MenuCommand(command=Command.STATUS, description="Состояние каскада"),
@@ -185,32 +182,20 @@ class Commands:
             return
         await self.__answer(message, text)
 
-    def __edge_offered(self, key: DeviceKey | None = None) -> bool:
-        """The config abroad is offered beside the home one: an edge is there (the key says so; asked before the key, not yet
-        known), and it goes to the admin."""
-        there = key is None or key.edge
-        return there and self.__admin.id == self.__settings.admin_id
-
-    def __entries(self, name: str) -> Keyboard:
-        return Keyboard(inline_keyboard=[[Button(text=text, callback_data=f"{ENTRY_PREFIX}{entry.value}:{name}") for entry, text in ENTRY_NAMES.items()]])
-
-    async def __send_key(self, name: str, entry: UserEntry = UserEntry.RU) -> None:
-        """The user's QR, the vpn:// string and the config file, to the admin; for the home entry, or for the edges abroad.
-        With an edge there, the file comes with the buttons that send the other one."""
+    async def __send_key(self, name: str) -> None:
+        """The user's QR, the vpn:// string and the config file, to the admin."""
         try:
-            key = await self.__agent.key(name, entry)
+            key = await self.__agent.key(name)
         except AgentError as e:
             await self.__admin.notify("Не получилось: " + escaped(e.reason("ошибка")))
             return
-        abroad = " · " + ENTRY_NAMES[UserEntry.EU] if entry is UserEntry.EU else ""
         if key.uri_png:
             picture = Attachment(name=f"{name}.png", content=base64.b64decode(key.uri_png))
-            await self.__telegram.send_photo(self.__admin.id, picture, f"{escaped(name)}: QR для приложения AmneziaVPN{abroad}")
+            await self.__telegram.send_photo(self.__admin.id, picture, f"{escaped(name)}: QR для приложения AmneziaVPN")
         if key.uri:
             await self.__admin.notify(f"Строка для компьютера (AmneziaVPN → «Вставить ключ»):\n<code>{escaped(key.uri)}</code>")
         config = Attachment(name=f"{name}.conf", content=key.conf.encode())
-        keyboard = self.__entries(name) if self.__edge_offered(key) else None
-        await self.__telegram.send_document(self.__admin.id, config, "Файл для AmneziaWG и WG Tunnel", keyboard)
+        await self.__telegram.send_document(self.__admin.id, config, "Файл для AmneziaWG и WG Tunnel")
 
     async def __add(self, message: Message, arguments: str) -> None:
         words = arguments.split()
@@ -304,17 +289,8 @@ class Commands:
         elif data.startswith(DELETE_PREFIX):
             await self.__telegram.answer_callback_query(callback.id)
             await self.__delete_confirmed(callback, data[len(DELETE_PREFIX):])
-        elif data.startswith(ENTRY_PREFIX):
+        elif data.startswith(OLD_ENTRY_PREFIX):      # «Россия | Заграница» under an older message: only answered
             await self.__telegram.answer_callback_query(callback.id)
-            await self.__entry_chosen(data[len(ENTRY_PREFIX):])
-
-    async def __entry_chosen(self, chosen: str) -> None:
-        """`eu:alice` → alice's config again, to the edges abroad (`ru:` — to the home entry). Checked again here:
-        a button outlives the settings it was drawn under; the agent refuses the edges when there are none."""
-        entry, _, name = chosen.partition(":")
-        if entry not in tuple(UserEntry) or not NAME_RE.match(name) or not self.__edge_offered():
-            return
-        await self.__send_key(name, UserEntry(entry))
 
     async def __edit(self, callback: CallbackQuery, text: str) -> None:
         if callback.message is None:

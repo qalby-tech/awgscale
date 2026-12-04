@@ -27,7 +27,6 @@ ROOT = os.path.dirname(HERE)
 TMP = tempfile.mkdtemp(prefix="agent-users-")
 
 from awgscale.agent.cascade import conf  # noqa: E402
-from awgscale.core.nodes import UserEntry  # noqa: E402
 from awgscale.agent.cascade.models import checked  # noqa: E402
 from awgscale.agent.clients.http import ServiceDown  # noqa: E402
 from awgscale.agent.commands import Command  # noqa: E402
@@ -182,8 +181,8 @@ class NewPath:
                     return Outcome(False, w.users_refuse)
                 return Outcome(True)
 
-            async def config(self, name, entry=UserEntry.RU):
-                w.asked.append(("config", name) if entry is UserEntry.RU else ("config", name, entry.value))
+            async def config(self, name):
+                w.asked.append(("config", name))
                 return w.config(name)
 
         class Groups:
@@ -365,26 +364,16 @@ def t_directory():
 
 
 def t_entry():
-    print("\n— qr: вход в России или за границей")
+    print("\n— qr: один конфиг, вход выбирает DNS")
     world = World("entry")
     path = NewPath(world)
-    world.asked.clear()
-    answer = path.ask(["qr", "bob", "eu"])
-    ok(answer == {"ok": False, "error": "входа за границей нет"} and world.asked == [], "выходов-входов (edge) в настройках нет — конфиг за границу не выдаётся, сервис не спрошен", [answer, world.asked])
-    world.config = lambda name: {"ok": True, "name": name, "conf": "[Interface]\n", "uri": "vpn://x", "conf_png": "AA", "uri_png": "BB", "entry": "ru", "edge": True}
-    answer = path.ask(["qr", "bob"])
-    ok("edge" not in answer, "имя входа за границей задано, но edge в каскаде нет — второй вход не предлагается", answer)
     world.cascade["exits"][0]["role"] = "edge"
     world.asked.clear()
     answer = path.ask(["qr", "bob"])
-    ok(answer.get("edge") is True and world.asked == [("config", "bob")], "edge в каскаде и имя задано — ответ говорит, что есть вход за границей", [answer, world.asked])
+    ok(answer["ok"] is True and "edge" not in answer and "entry" not in answer and world.asked == [("config", "bob")], "edge в каскаде — конфиг тот же, без признака второго входа", [answer, world.asked])
     world.asked.clear()
     answer = path.ask(["qr", "bob", "eu"])
-    ok(answer["ok"] is True and world.asked == [("config", "bob", "eu")], "конфиг за границу — сервису пользователей с входом eu", [answer, world.asked])
-    world.config = lambda name: {"ok": True, "name": name, "conf": "[Interface]\n", "uri": "vpn://x", "conf_png": "AA", "uri_png": "BB", "entry": "ru", "edge": False}
-    ok("edge" not in path.ask(["qr", "bob"]), "edge есть, а имени нет (сервис пользователей так говорит) — второй вход не предлагается")
-    world.store_down = True
-    ok(path.ask(["qr", "bob", "eu"])["error"] == "входа за границей нет" and path.ask(["qr", "bob"])["ok"] is True, "хранилище настроек недоступно — домашний конфиг выдаётся, заграничный нет")
+    ok(answer["ok"] is False and world.asked == [], "вход в запросе больше не принимается — сервис не спрошен", [answer, world.asked])
 
 
 def main():

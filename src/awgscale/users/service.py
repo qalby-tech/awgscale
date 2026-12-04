@@ -10,7 +10,6 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pydantic import SecretStr
 
 from awgscale.core.clock import utc_now
-from awgscale.core.nodes import UserEntry
 from awgscale.service.errors import Down, Refused
 
 from .conf import TunnelFile
@@ -54,14 +53,12 @@ class UsersService:
         peers = await self.__kernel.peers()
         return Health(users=len(users), peers=len(peers))
 
-    async def config(self, name: str, entry: UserEntry = UserEntry.RU) -> DevicePayload:
-        if entry is UserEntry.EU and not self.__settings.edge_host:
-            raise Refused("имя для входа за границей не задано")
+    async def config(self, name: str) -> DevicePayload:
         user = await self.__store.get(name)
         if user is None:
             raise Refused("нет такого пользователя")
         block = await asyncio.to_thread(self.__file.interface)
-        return await asyncio.to_thread(self.__devices.payload, user, block, entry)
+        return await asyncio.to_thread(self.__devices.payload, user, block)
 
     # ── changing ─────────────────────────────────────────────────────────────
 

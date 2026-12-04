@@ -273,10 +273,9 @@ def t_reads():
     del REPLIES["sites-get"]
     ASKED.clear()
     ok(new("GET", "/api/clients/ann/qr") == (200, {"ok": True, "did": "qr", "with": ["ann"]}) and new("GET", "/api/diag?name=ann")[1]["with"] == ["ann"], "код подключения и проверка пользователя")
-    ok(new("GET", "/api/clients/ann/qr?entry=eu") == (200, {"ok": True, "did": "qr", "with": ["ann", "eu"]}) and new("GET", "/api/clients/ann/qr?entry=ru")[1]["with"] == ["ann"],
-       "код подключения за границу: агенту — имя и eu; ru — как без входа")
+    ok(new("GET", "/api/clients/ann/qr?entry=eu")[1]["with"] == ["ann"], "вход в запросе кода больше ничего не значит: агенту — только имя")
     ok(new("GET", "/api/clients/-x/qr") == (400, {"ok": False, "error": "некорректное имя"}) and new("GET", "/api/diag?name=a%20b")[0] == 400 and new("GET", "/api/diag")[0] == 400
-       and new("GET", "/api/clients/a/b/qr")[0] == 400 and new("GET", "/api/clients/ann/qr?entry=de")[0] == 422 and len(ASKED) == 4, "негодное имя или вход не доходят до агента")
+       and new("GET", "/api/clients/a/b/qr")[0] == 400 and len(ASKED) == 3, "негодное имя не доходит до агента")
     ASKED.clear()
     ok(new("GET", "/api/check?host=Example.COM.")[1]["with"] == ["example.com"] and new("GET", "/api/probe?host=example.com&path=/watch%3Fv%3D1")[1]["with"] == ["example.com", "/watch?v=1"]
        and new("GET", "/api/probe?host=example.com")[1]["with"] == ["example.com", "/"], "проверка адреса: имя в нижнем регистре без точки в конце; путь страницы по умолчанию «/»")
