@@ -764,8 +764,8 @@ runs = [line for line in open(os.path.join(X, "docker.log")) if line.startswith(
 fw = os.path.join(X, "etc", "exit-firewall.conf")
 ok(code == 0 and marks == ["OK агент узла запущен (observe)"] and len(runs) == 1 and os.path.isfile(fw) and open(os.path.join(X, "etc", "awgscale-node", "node.env")).read() == "NODE_CONTROL_URL=https://10.77.4.2:8794\nNODE_MODE=observe\n",
    "node.sh install: сертификат проверен, настройки записаны, exit-firewall.conf создан файлом до монтирования, контейнер запущен", (marks, runs))
-ok(all(f" {flag} " in runs[0] for flag in ("--network host", "--read-only", "--cap-drop ALL", "--cap-add NET_ADMIN", f"-v {fw}:{fw}", "--restart unless-stopped")),
-   "контейнер: сеть хоста, корень только для чтения, только NET_ADMIN/NET_RAW, exit-firewall.conf смонтирован файлом", runs[0])
+ok(all(f" {flag} " in runs[0] for flag in ("--network host", "--read-only", "--cap-drop ALL", "--cap-add NET_ADMIN", f"-v {fw}:{fw}", "--restart unless-stopped", "--cap-add NET_BIND_SERVICE")),
+   "контейнер: сеть хоста, корень только для чтения, только NET_ADMIN/NET_RAW/NET_BIND_SERVICE (порты 53, 80, 443 края), exit-firewall.conf смонтирован файлом", runs[0])
 marks, code = node_sh("install", **INSTALL)
 ok(code == 0 and "уже запущен" in marks[0] and len([line for line in open(os.path.join(X, "docker.log")) if line.startswith("docker run -d")]) == 1, "повторная установка с теми же образом и настройками контейнер не пересоздаёт", marks)
 marks, code = node_sh("install", **dict(INSTALL, MODE="apply"))

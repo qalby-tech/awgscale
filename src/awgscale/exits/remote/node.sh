@@ -54,13 +54,14 @@ case "${1:-}" in
         # mounted by itself into the container: it must be a file before the mount, or Docker makes a directory of it
         [ -d $FW ] && { echo "@@ERR $FW — каталог, а не файл"; exit 1; }
         [ -e $FW ] || ( umask 022; : > $FW )
-        want="$(docker image inspect -f '{{.Id}}' "$IMAGE") $(sha256sum < $D/node.env | cut -c1-16)"
+        # the shape of `docker run` below: a change of its flags must make a running agent be made anew
+        want="$(docker image inspect -f '{{.Id}}' "$IMAGE") $(sha256sum < $D/node.env | cut -c1-16) run2"
         if [ "$(docker inspect -f '{{index .Config.Labels "awgscale.node"}} {{.State.Running}}' $NAME 2>/dev/null)" = "$want true" ]; then
             echo "@@OK агент узла уже запущен с этим образом и настройками"; exit 0
         fi
         docker rm -f $NAME >/dev/null 2>&1 || true
         docker run -d --name $NAME --restart unless-stopped --network host --read-only --tmpfs /tmp --tmpfs /run \
-            --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --security-opt no-new-privileges --memory 160m \
+            --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --cap-add NET_BIND_SERVICE --security-opt no-new-privileges --memory 160m \
             --log-opt max-size=1m --log-opt max-file=3 --env-file $D/node.env --label "awgscale.node=$want" \
             -v $D:$D:ro -v $STATE:$STATE -v /etc/amnezia/amneziawg:/etc/amnezia/amneziawg -v $FW:$FW \
             -v /usr/local/sbin/exit-firewall.sh:/usr/local/sbin/exit-firewall.sh:ro -v /usr/bin/awg:/usr/bin/awg:ro \

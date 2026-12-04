@@ -32,6 +32,7 @@ from .errors import ApplyFailed, ControlAway
 from .firewall import Firewall
 from .link import Link, LinkChange, LinkCounters
 from .memory import give_back
+from .name import Name
 from .models import EdgeKept, Rejected, Trial
 from .routing import Path as HomePath
 from .routing import Routing, RoutingChange
@@ -55,6 +56,7 @@ class Scheduler(Protocol):
 REPORT_JOB = "report"
 UNDO_JOB = "undo-firewall"
 PATH_JOB = "home-path"
+NAME_JOB = "name-check"
 LOADAVG = Path("/proc/loadavg")
 STATS_PATH = "/v1/system"
 VERSION_SHOWN = 12              # characters of a version in a log line or a change
@@ -104,6 +106,7 @@ class NodeAgent:
         self.__firewall = Firewall(settings, run)
         self.__users = Users(settings, run)
         self.__routing = Routing(settings, run)
+        self.__name = Name(settings, run)
         self.__contact: datetime | None = None       # when control last answered (at start: the start, so a restart keeps the path)
         self.__path: HomePath | None = None          # an edge: where its home traffic goes now, as applied
         self.__edge: NodeState | None = None         # the edge state whose interface and routing are in the kernel now
@@ -129,6 +132,9 @@ class NodeAgent:
         self.__scheduler.add_job(self.tick, "interval", seconds=self.__settings.report_seconds, id=REPORT_JOB, max_instances=1, coalesce=True, replace_existing=True)
         self.__scheduler.add_job(
             self.check_path, "interval", seconds=self.__settings.path_check_seconds, id=PATH_JOB, max_instances=1, coalesce=True, replace_existing=True,
+        )
+        self.__scheduler.add_job(
+            self.__name.check, "interval", seconds=self.__settings.dns_check_seconds, id=NAME_JOB, max_instances=1, coalesce=True, replace_existing=True,
         )
         async with self.__lock:
             trial = self.__cache.trial()
@@ -322,6 +328,7 @@ class NodeAgent:
         self.__pending = [*parts.changes, *firewall.changes]
         if self.__cache.trial() is None:
             self.__cache.set_applied(state)
+        await self.__name.follow(state)
         if self.__pending:
             log.info("state %s applied: %s", short(state.version), "; ".join(self.__pending))
 
@@ -380,6 +387,7 @@ class NodeAgent:
             except ApplyFailed as e:
                 notes.append(f"link: not rolled back: {e}"[:CHANGE_LENGTH])
         self.__cache.set_applied(trial.previous)
+        await self.__name.follow(trial.previous)
         self.__cache.set_rejected(Rejected(version=version, at=self.__clock()))
         self.__cache.set_trial(None)
         self.__retry = None

@@ -53,6 +53,10 @@ class NodeSettings(BaseSettings):
     control_away_seconds: float = Field(default=150, gt=0, description="An edge sends home directly once control has not answered for this long")
     path_check_seconds: float = Field(default=15, gt=0, description="How often an edge looks whether its home traffic must switch between the link and its own WAN")
     fallback_resolver: IPv4Address = Field(default=IPv4Address("1.1.1.1"), description="Where an edge sends its users' DNS while the link is down")
+    dns_port: int = Field(default=53, ge=1, le=65535, description="An edge answering the users' name listens here, UDP and TCP, on its own address")
+    web_ports: list[int] = Field(default=[80, 443], description="What an edge answering the users' name passes home, TCP, the same port on both sides")
+    dns_check_seconds: float = Field(default=20, gt=0, description="Seconds between two looks at the edges' SSH ports (an edge answering the users' name)")
+    dns_check_timeout_seconds: float = Field(default=5, gt=0, description="How long an edge's SSH banner may take")
 
 
 @lru_cache

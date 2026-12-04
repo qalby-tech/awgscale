@@ -102,6 +102,9 @@ if a[:2] == ["link", "add"]:
     open(os.path.join(FLAGS_DIR, a[2] + "-there"), "w").close()
 if a[:3] == ["link", "del", "dev"]:
     os.remove(os.path.join(FLAGS_DIR, a[3] + "-there"))
+if a == ["-4", "route", "get", "1.0.0.0"]:          # the server's own address: what an edge answering the name listens on
+    print("1.0.0.0 via 203.0.113.1 dev ens3 src 127.0.0.1 uid 0")
+    sys.exit(0)
 if a == ["-4", "route", "show", "default"]:
     if not flag("no-route"):
         print("default via 203.0.113.1 dev ens3 proto static metric 100")
@@ -967,6 +970,91 @@ forget_calls()
 call(node.take(EDGE))
 ok("rp_filter" in (call(node.build_report())[0].error or "") and changing() == [] and read(os.path.join(AWG_DIR, "awgc.conf")) == exit_link,
    "rp_filter строгий: edge не применяется (ответы из дома отбрасывались бы), ничего не тронуто", call(node.build_report())[0].error)
+stop_agents()
+
+
+# the users' one name on an edge: the responder and the web pass on the server's own address, off without `dns`
+from dnslib import DNSRecord                                          # noqa: E402
+
+from awgscale.control.models import DnsState, EdgeTarget              # noqa: E402
+
+with open(os.path.join(PROC, "net", "ipv4", "conf", "all", "rp_filter"), "w") as f:
+    f.write("0\n")
+
+
+def free_port():
+    with socket.socket() as probe_socket:
+        probe_socket.bind(("127.0.0.1", 0))
+        return probe_socket.getsockname()[1]
+
+
+DNS_PORT = free_port()
+WEB_PORT = free_port()
+GEO_STATE = NodeState.sealed(
+    role=NodeRole.EDGE, link=EDGE.link, firewall=EDGE.firewall, stats=EDGE.stats, users=EDGE.users, routing=EDGE.routing,
+    dns=DnsState(zones=["net.example.org"], home="127.0.0.2", edges=[EdgeTarget(address="127.0.0.1", ssh_port=free_port())], nameservers=["ns1.example.org"]),
+)
+HOME_SAW = []
+
+
+async def home_side(reader, writer):
+    HOME_SAW.append(await reader.read(200))
+    writer.write(b"from home")
+    await writer.drain()
+    writer.close()
+
+
+async def ask_name():
+    loop = asyncio.get_running_loop()
+    got = loop.create_future()
+
+    class Client(asyncio.DatagramProtocol):
+        def datagram_received(self, data, addr):
+            got.set_result(data)
+
+    transport, _ = await loop.create_datagram_endpoint(Client, remote_addr=("127.0.0.1", DNS_PORT))
+    transport.sendto(DNSRecord.question("net.example.org").pack())
+    try:
+        return DNSRecord.parse(await asyncio.wait_for(got, 3))
+    finally:
+        transport.close()
+
+
+async def through_web():
+    reader, writer = await asyncio.open_connection("127.0.0.1", WEB_PORT)
+    writer.write(b"hello")
+    await writer.drain()
+    back = await asyncio.wait_for(reader.read(100), 3)
+    writer.close()
+    return back
+
+
+async def web_closed():
+    try:
+        _, writer = await asyncio.open_connection("127.0.0.1", WEB_PORT)
+    except OSError:
+        return True
+    writer.close()
+    return False
+
+
+def geo_round():
+    home = call(asyncio.start_server(home_side, "127.0.0.2", WEB_PORT))
+    node = edge_agent(NodeMode.APPLY, dns_port=DNS_PORT, web_ports=[WEB_PORT])
+    call(node.take(GEO_STATE))
+    answer = call(ask_name())
+    back = call(through_web())
+    call(node.take(EDGE))
+    closed = call(web_closed())
+    home.close()
+    return answer, back, closed
+
+
+geo_answer, geo_back, geo_closed = geo_round()
+ok([str(record.rdata) for record in geo_answer.rr] == ["127.0.0.1"] and geo_answer.header.aa, "край с dns отвечает на имя на своём адресе (спрашивающий не из дома — края)", geo_answer)
+ok(geo_back == b"from home" and HOME_SAW and HOME_SAW[0].startswith(b"PROXY TCP4 127.0.0.1 127.0.0.1 ") and HOME_SAW[0].endswith(f" {WEB_PORT}\r\nhello".encode()),
+   "веб края передан домой: сначала строка PROXY v1 с адресом спрашивающего, потом его байты; ответ дома — обратно", (geo_back, HOME_SAW))
+ok(geo_closed, "состояние без dns — порты края закрыты")
 stop_agents()
 
 
