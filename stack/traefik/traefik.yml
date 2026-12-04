@@ -4,9 +4,16 @@ entryPoints:
   # attached to it, so anything except the ACME challenge gets a 404.
   web:
     address: ":80"
+    # the edges pass ports 80 and 443 of the users' name here with a PROXY v1 line
+    # naming the asker (docs/multi-entry.md, stage 2b): believed from them only.
+    # __EDGES__ is filled in by stack/deploy.sh (EDGE_ADDRESSES of site.env).
+    proxyProtocol:
+      trustedIPs: [__EDGES__]
   # Admin panel. Firewalled by UFW to the admin addresses and the VPN tunnel.
   panel:
     address: ":443"
+    proxyProtocol:
+      trustedIPs: [__EDGES__]
   # The app on the users' own devices, inside the tunnel only: UFW lets just
   # awg0 to it, and the router below allow-lists the tunnel. Plain HTTP: the
   # tunnel itself is the encryption, and an address inside it has no certificate.

@@ -72,7 +72,7 @@ for feature in $FEATURES; do
 done
 has() { [[ " $FEATURES " == *" $1 "* ]]; }
 # the compose profile of an optional service; nothing for one that is always there
-feature_of() { case "$1" in exits|control) echo cascade ;; bot) echo bot ;; smartdns) echo smartdns ;; prometheus|loki|alloy|grafana) echo obs ;; db-backup) echo backup ;; esac; }
+feature_of() { case "$1" in exits|control|geodns) echo cascade ;; bot) echo bot ;; smartdns) echo smartdns ;; prometheus|loki|alloy|grafana) echo obs ;; db-backup) echo backup ;; esac; }
 PROFILES=$(echo $FEATURES | tr ' ' ',')
 EXIT_NET="172.30.99.0/24"       # Docker network of the service containers (compose.yml)
 OLD_PORTS="8443"                # ports of earlier layouts whose firewall rules must go
@@ -121,7 +121,7 @@ if has bot; then
 fi
 
 # ── what to switch ───────────────────────────────────────────────────────────
-KNOWN="db users agent exits control watch tunnel links resolver panel bot smartdns prometheus loki alloy grafana traefik db-backup"
+KNOWN="db users agent exits control geodns watch tunnel links resolver panel bot smartdns prometheus loki alloy grafana traefik db-backup"
 SERVICES=""
 for name in "$@"; do
     case " $KNOWN " in *" $name "*) ;; *) echo "no such service: $name (there are: $KNOWN)" >&2; exit 1 ;; esac
@@ -229,13 +229,17 @@ fi
 
 # ── the files: put beside what is in use (.next), taken into use below ───────
 "${SCP[@]}" "$HERE/stack/compose.yml" entry:$R/compose.yml.next
-"${SCP[@]}" "$HERE/stack/traefik/traefik.yml" entry:$R/traefik/traefik.yml.next
+edges_yaml=$(for ip in ${EDGE_ADDRESSES:-}; do printf '"%s", ' "$ip"; done | sed 's/, $//')
+sed "s|__EDGES__|$edges_yaml|" "$HERE/stack/traefik/traefik.yml" | "${SSH[@]}" entry "cat > $R/traefik/traefik.yml.next"
 "${SCP[@]}" "$HERE/stack/probes.sh" entry:$R/probes.sh
 # the boot gate's unit and the reboot safety net: copies to install from (see `watch` below)
 "${SCP[@]}" "$HERE/stack/cascade-apply.service" "$HERE/stack/deadman.sh" "$HERE/stack/vpn-deadman.service" "$HERE/stack/vpn-deadman.timer" entry:$R/
 if named prometheus || named loki || named alloy || named grafana; then
     tar -C "$HERE/stack" -cf - obs | "${SSH[@]}" entry "tar -C $R -xf - --no-same-owner"
 fi
+# the users' name by country: answered only once the servers it is delegated to are named
+GEODNS_ZONES=""
+if [ -n "${GEODNS_NAMESERVERS:-}" ]; then GEODNS_ZONES=$(echo "$DOMAIN ${GEODNS_TEST_ZONE:-}" | xargs); fi
 allow_yaml=$(for ip in $PANEL_ALLOW; do printf '"%s/32", ' "$ip"; done | sed 's/, $//')
 sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|" "$HERE/stack/traefik/dynamic.yml" \
     | "${SSH[@]}" entry "cat > $R/traefik/dynamic.yml.next"
@@ -243,7 +247,7 @@ sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|" "$HERE/stack/traefik/dyna
 has bot && "${SSH[@]}" entry "umask 077; cat > $R/bot/token.next; if cmp -s $R/bot/token.next $R/bot/token; then rm -f $R/bot/token.next; else cat $R/bot/token.next > $R/bot/token; rm -f $R/bot/token.next; fi" < "$HERE/panel/.bot-token"
 admin_id=
 if has bot; then admin_id=$(tr -dc 0-9 < "$HERE/bot/admin-id"); fi
-"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
+"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nGEODNS_ZONES=%s\nGEODNS_NAMESERVERS=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' '$GEODNS_ZONES' '${GEODNS_NAMESERVERS:-}' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
     && if cmp -s $R/.env.next $R/.env; then rm -f $R/.env.next; else mv -f $R/.env.next $R/.env; fi"
 
 if [[ -z "${SERVICES// /}" ]]; then
@@ -303,7 +307,7 @@ fi
 # only the named service, never what it depends on, never anything else
 up() { docker compose up -d --no-deps "$@" 2>&1 | grep -vE 'Running|Pulled|Pulling|Waiting|Healthy' || true; }
 container_of() { case "$1" in traefik|smartdns) echo "$1" ;; *) echo "vpn-$1" ;; esac; }
-image_of() { case "$1" in smartdns) echo awgscale-dnsgate:local ;; links) echo awgscale-tunnel:local ;; *) echo "awgscale-$1:local" ;; esac; }
+image_of() { case "$1" in smartdns) echo awgscale-dnsgate:local ;; links) echo awgscale-tunnel:local ;; geodns) echo awgscale-control:local ;; *) echo "awgscale-$1:local" ;; esac; }
 # the image a name points to now, and the image a service's container really runs (both by ID:
 # the name stays awgscale-<name>:local from one deploy to the next, the ID does not)
 image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
@@ -428,6 +432,17 @@ if named control; then
         exit 1
     fi
     echo "control: running awgscale-control:local"
+fi
+
+if named geodns; then
+    switch geodns || exit 1
+    if ! wait_for 20 geodns_running; then
+        echo "vpn-geodns did not stay up — the users' name is answered by the edges only:" >&2
+        docker logs vpn-geodns --tail 10 2>&1 | cut -c1-200 >&2 || true
+        way_back geodns
+        exit 1
+    fi
+    echo "geodns: running awgscale-control:local (python -m awgscale.geodns)"
 fi
 
 # ── watch service ────────────────────────────────────────────────────────────
@@ -587,6 +602,16 @@ ufw allow 80/tcp comment 'ACME HTTP-01 for Traefik' >/dev/null
 ufw allow in on awg0 to 172.16.17.1 port 8088 proto tcp comment 'Traefik: the app API, tunnel only' >/dev/null
 if [[ " ${profiles//,/ } " == *" bot "* || " ${profiles//,/ } " == *" smartdns "* ]]; then
     ufw allow from "$EXIT_NET" to 172.16.17.1 port 53 comment 'AdGuard DNS for service containers' >/dev/null
+fi
+# the users' name by country: port 53 on the entry's public address, while geo DNS is set
+geo_bind=$(sed -n 's/^PROXY_IP=//p' .env 2>/dev/null || true)
+geo_names=$(sed -n 's/^GEODNS_NAMESERVERS=//p' .env 2>/dev/null || true)
+if [[ " ${profiles//,/ } " == *" cascade "* && -n "$geo_names" && -n "$geo_bind" ]]; then
+    ufw allow proto udp to "$geo_bind" port 53 comment 'geodns: the users name by country' >/dev/null
+    ufw allow proto tcp to "$geo_bind" port 53 comment 'geodns: the users name by country' >/dev/null
+elif [ -n "$geo_bind" ]; then
+    ufw --force delete allow proto udp to "$geo_bind" port 53 >/dev/null 2>&1 || true
+    ufw --force delete allow proto tcp to "$geo_bind" port 53 >/dev/null 2>&1 || true
 fi
 # control's door for the node agents: reached over the exit links only, never from outside
 if [[ " ${profiles//,/ } " == *" cascade "* ]]; then

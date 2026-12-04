@@ -623,6 +623,10 @@ services:
       CONTROL_CA_CERT: /pki/ca.crt
       CONTROL_SERVER_KEY: /pki/control.key
       CONTROL_SERVER_CERT: /pki/control.crt
+      # the users' name answered by country (docs/multi-entry.md, stage 2b): empty, no geo DNS
+      GEODNS_ZONES: "${GEODNS_ZONES:-}"
+      GEODNS_HOME: "${PROXY_IP:-}"
+      GEODNS_NAMESERVERS: "${GEODNS_NAMESERVERS:-}"
     mem_limit: 160m
     read_only: true
     # openssl signs from files in a temporary directory
@@ -642,6 +646,34 @@ services:
       - ./control-pki:/pki
       - ./control-secret/token:/run/secrets/control-token:ro
       - ./db-secret/password:/run/secrets/db-password:ro
+
+  # ── geodns: the users' name, answered by the asker's country ─────────────────
+  # On the entry's public address, port 53 (UDP and TCP; UFW opens it when
+  # GEODNS_NAMESERVERS is set): home at home, the edges that answer abroad. It
+  # takes the name from control's own door, so it runs control's image; without
+  # geo DNS set there it listens nowhere. The edges answer the same name.
+  geodns:
+    profiles: [cascade]
+    image: awgscale-control:local
+    pull_policy: never
+    container_name: vpn-geodns
+    restart: unless-stopped
+    network_mode: host
+    command: ["python", "-m", "awgscale.geodns"]
+    environment:
+      GEODNS_BIND: "${PROXY_IP:-}"
+      GEODNS_PORT: "53"
+      GEODNS_CONTROL_URL: http://127.0.0.1:8795
+      GEODNS_CONTROL_TOKEN_FILE: /run/secrets/control-token
+    mem_limit: 96m
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+    stop_grace_period: 5s
+    volumes:
+      - ./control-secret/token:/run/secrets/control-token:ro
 
   # A dump of the settings once a day into ./db-backup on the server. The file
   # is named by the day of the month, so each one replaces last month's: about

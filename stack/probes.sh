@@ -40,6 +40,22 @@ control_answers() {
         && "$PROBE_PYTHON" -c 'import socket, sys; socket.create_connection(("127.0.0.1", 8794), timeout=3).close()' 2>/dev/null
 }
 
+# geodns: its container stays up; with geo DNS set (.env), the users' name answers on the entry's address, port 53
+geodns_running() {
+    [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' vpn-geodns 2>/dev/null)" = "true 0" ] || return 1
+    [ -n "$(sed -n 's/^GEODNS_NAMESERVERS=//p' "$PROBE_STACK/.env" 2>/dev/null)" ] || return 0
+    "$PROBE_PYTHON" - "$(sed -n 's/^PROXY_IP=//p' "$PROBE_STACK/.env")" "$(sed -n 's/^DOMAIN=//p' "$PROBE_STACK/.env")" <<'PY' 2>/dev/null
+import socket, struct, sys
+address, name = sys.argv[1], sys.argv[2]
+query = struct.pack("!HHHHHH", 0x5157, 0, 1, 0, 0, 0) + b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\0" + struct.pack("!HH", 6, 1)
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+    udp.settimeout(3)
+    udp.sendto(query, (address, 53))
+    reply = udp.recv(512)
+sys.exit(0 if reply[:2] == b"\x51\x57" and reply[3] & 0x0F == 0 and struct.unpack("!H", reply[6:8])[0] >= 1 else 1)
+PY
+}
+
 # the resolver's keeper says the resolver listens where it must
 keeper_answers() { probe_json http://127.0.0.1:8792/v1/health "$PROBE_STACK/resolver-secret/token" 'answer["listening"] is True'; }
 
