@@ -419,6 +419,29 @@ answer = {node["index"]: node for node in SERVICE.nodes().model_dump(mode="json"
 ok(SERVICE.state(4).version == edge_first and answer[4]["error"] == "файла пользователей awg0.conf нет или он не читается" and versions() == first,
    "файла пользователей нет — у края последнее хорошее состояние, выходы не задеты", answer[4])
 os.rename(os.path.join(T, "awg0.away"), os.path.join(LINKS, "awg0.conf"))
+# 2b. geo DNS: the users' name in an edge's state, its firewall opened for DNS and the web, the entry's responder's answer
+GEO = {"dns_zones": "net.example.org Test.Example.org.", "dns_home": "198.51.100.1", "dns_nameservers": "ns1.example.org ns2.example.org"}
+DNS_SERVICE = build_service(get_settings().model_copy(update=GEO), reach=Reach())
+call(SERVICE.compile())
+call(DNS_SERVICE.compile())
+geo_edge = DNS_SERVICE.state(4).model_dump(mode="json")
+ok(geo_edge["dns"] == {"zones": ["net.example.org", "test.example.org"], "home": "198.51.100.1", "edges": [{"address": "203.0.113.40", "ssh_port": 22}],
+                       "nameservers": ["ns1.example.org", "ns2.example.org"]},
+   "geo DNS: у края — зоны (строчными, без точки), адрес дома, края с портами SSH, серверы имён", geo_edge.get("dns"))
+ok(geo_edge["firewall"]["tcp_ports"] == [22, 53, 80, 443] and geo_edge["firewall"]["udp_ports"] == [53, 39555, 47214],
+   "geo DNS: файрвол края открывает 53 (UDP и TCP), 80 и 443", geo_edge["firewall"])
+ok(DNS_SERVICE.state(1).version == SERVICE.state(1).version and "dns" not in DNS_SERVICE.state(1).model_dump(mode="json"),
+   "geo DNS: состояние выхода не меняется")
+ok("dns" not in SERVICE.state(4).model_dump(mode="json") and SERVICE.dns().state is None and SERVICE.dns().home_networks == [],
+   "без GEODNS_* у края нет части dns, входу отвечать нечем")
+geo_answer = DNS_SERVICE.dns().model_dump(mode="json")
+ok(geo_answer["state"] == geo_edge["dns"] and geo_answer["home_networks"] == geo_edge["routing"]["home_networks"],
+   "geo DNS: входу — то же имя и домашние сети, что у края", geo_answer)
+zone([])
+call(DNS_SERVICE.compile())
+ok(DNS_SERVICE.dns().model_dump(mode="json") == geo_answer, "список страны пуст — входу остаётся прошлый ответ, не пустой")
+zone(["2.56.24.0/22", "5.8.0.0/19", "5.8.32.0/19"])
+call(DNS_SERVICE.compile())
 world(nodes={**EDGE_NODES, "4": {**EDGE_NODES["4"], "role": "exit"}}, exits=EDGE_EXITS, extra_ru_nets="77.88.8.8 195.0.0.0/24")
 call(SERVICE.compile())
 ok(SERVICE.state(4).role == "exit" and SERVICE.state(4).users is None and "users" not in SERVICE.state(4).model_dump(mode="json"),
@@ -515,6 +538,11 @@ ok(call(local("POST", "/v1/sign", {"index": 3, "request": open(three_csr).read()
    "без верного токена — 401")
 code, body = call(local("GET", "/v1/health"))
 ok(code == 200 and body["ok"] is True and body["compiled"], "здоровье: сервис отвечает, состояния собраны", (code, body))
+local_app.dependency_overrides[get_service] = lambda: DNS_SERVICE
+code, body = call(local("GET", "/v1/dns"))
+ok(code == 200 and body["state"]["home"] == "198.51.100.1" and body["home_networks"], "входная дверь отдаёт имя для DNS по географии", (code, body))
+ok(call(local("GET", "/v1/dns", token="wrong"))[0] == 401, "имя для DNS — только с токеном")
+local_app.dependency_overrides[get_service] = lambda: SERVICE
 code, body = call(local("GET", "/v1/nodes"))
 ok(code == 200 and [node["index"] for node in body["nodes"]] == [1, 3], "входная дверь отдаёт и список узлов (сервис выходов ждёт там первый отчёт)", (code, body))
 ok(call(local("POST", "/v1/sign", {"index": 60, "request": "x"}))[0] == 422, "номер узла вне 1…50 — 422")

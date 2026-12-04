@@ -33,6 +33,8 @@ from awgscale.watch.lists import NET_RE
 from awgscale.watch.places import DEFAULT_RUN, Places, read_text
 
 from .models import (
+    DnsState,
+    EdgeTarget,
     FirewallState,
     Forward,
     LinkPeer,
@@ -57,6 +59,7 @@ LINK_PREFIX = 30                # a link is a /30: the exit is .1, the entry .2
 HOST_PREFIX = 32
 EXIT_HOST = 1                   # the exit's address is the first of the link's network
 DNS_PORT = 53
+WEB_PORTS = (80, 443)           # what an edge answering the users' name passes home: Let's Encrypt's check, then HTTPS
 ADDRESS_KEY = "Address"         # the users' file's [Interface]:   Address = 172.16.17.1/24
 LISTEN_PORT_KEY = "ListenPort"  #                                   ListenPort = 51820
 SUSPENDED_FILE = "suspended.ips"    # the paused users' addresses, one a line, as the agent compiles them into the cascade's directory
@@ -126,6 +129,8 @@ class Compiled:
     roles: dict[int, NodeRole] = field(default_factory=dict)
     link_addresses: dict[int, IPv4Address] = field(default_factory=dict)
     public_ssh: dict[int, PublicSsh] = field(default_factory=dict)
+    dns: DnsState | None = None
+    home_networks: list[IPv4Network] = field(default_factory=list)
 
 
 class Compiler:
@@ -253,7 +258,15 @@ class Compiler:
         )
         return EdgeParts(users=users, routing=routing)
 
-    async def exit_state(self, index: int, node: Node, link: ExitLink, edge: EdgeParts | None = None) -> NodeState:
+    def dns_state(self, nodes: dict[int, Node]) -> DnsState | None:
+        """The users' name as every responder answers it; None without GEODNS_ZONES, GEODNS_HOME and GEODNS_NAMESERVERS."""
+        settings = self.__settings
+        if not settings.zones or settings.dns_home is None or not settings.nameservers:
+            return None
+        edges = [EdgeTarget(address=node.address, ssh_port=node.ssh_port) for node in nodes.values() if ROLE_OF[node.exit_role] is NodeRole.EDGE]
+        return DnsState(zones=settings.zones, home=settings.dns_home, edges=sorted(edges, key=lambda edge: edge.address), nameservers=settings.nameservers)
+
+    async def exit_state(self, index: int, node: Node, link: ExitLink, edge: EdgeParts | None = None, dns: DnsState | None = None) -> NodeState:
         """One exit's state; with `edge`, an edge's. Raises Failed when the entry's side of its link cannot be read.
         The port the exit listens on is the one the entry dials (its link file's Endpoint): the registry's may be a
         computed one (an adopted exit); without an Endpoint, the registry's, then the plan's."""
@@ -265,8 +278,13 @@ class Compiler:
         stats = StatsState(address=link.exit_address, port=self.__settings.stats_port)
         if edge is None:
             return NodeState.sealed(role=NodeRole.EXIT, link=state_link, firewall=firewall, stats=stats)
-        edge_firewall = firewall.model_copy(update={"udp_ports": sorted({*firewall.udp_ports, edge.users.listen_port})})
-        return NodeState.sealed(role=NodeRole.EDGE, link=state_link, firewall=edge_firewall, stats=stats, users=edge.users, routing=edge.routing)
+        udp_ports = {*firewall.udp_ports, edge.users.listen_port}
+        tcp_ports = set(firewall.tcp_ports)
+        if dns is not None:
+            udp_ports.add(DNS_PORT)
+            tcp_ports.update({DNS_PORT, *WEB_PORTS})
+        edge_firewall = firewall.model_copy(update={"udp_ports": sorted(udp_ports), "tcp_ports": sorted(tcp_ports)})
+        return NodeState.sealed(role=NodeRole.EDGE, link=state_link, firewall=edge_firewall, stats=stats, users=edge.users, routing=edge.routing, dns=dns)
 
     async def __read_edge_parts(self) -> EdgeParts | Failed:
         """The edges' parts, or why they cannot be read: every edge of this compile gets the same answer."""
@@ -284,8 +302,12 @@ class Compiler:
         except ValidationError as e:
             raise Down(f"exitnodes cannot be read: {e.error_count()} errors") from None
         specs = self.__specs()
-        compiled = Compiled()
+        compiled = Compiled(dns=self.dns_state(nodes))
         edge: EdgeParts | Failed | None = None          # read at the first edge, once
+        if compiled.dns is not None:
+            edge = await self.__read_edge_parts()       # the entry's responder needs the home networks, edges or not
+            if isinstance(edge, EdgeParts):
+                compiled.home_networks = edge.routing.home_networks
         for index in sorted(nodes):
             role = ROLE_OF[nodes[index].exit_role]
             compiled.roles[index] = role
@@ -304,7 +326,7 @@ class Compiler:
                     if isinstance(edge, Failed):
                         raise Failed(str(edge))
                     parts = edge
-                compiled.states[index] = await self.exit_state(index, nodes[index], link, parts)
+                compiled.states[index] = await self.exit_state(index, nodes[index], link, parts, compiled.dns if parts is not None else None)
             except Failed as e:
                 compiled.errors[index] = str(e)
             except ValidationError as e:

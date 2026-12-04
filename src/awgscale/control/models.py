@@ -24,7 +24,7 @@ MAX_PENDING = 100
 MAX_ERROR_LENGTH = 500
 DIGEST_LENGTH = 64              # a sha256 in hex
 MAX_REQUEST_LENGTH = 8192       # a certificate request in PEM: an EC one is under a kilobyte
-EDGE_PARTS = frozenset({"users", "routing"})    # what only an edge's state has
+EDGE_PARTS = frozenset({"users", "routing", "dns"})    # what only an edge's state has
 
 
 class NodeRole(StrEnum):
@@ -166,6 +166,26 @@ class RoutingState(BaseModel):
     forwards: list[Forward] = Field(description="What on the home address is forwarded into the link: DNS and the app API, sorted")
 
 
+class EdgeTarget(BaseModel):
+    """An edge as the users' name gives it out: its public address, and the SSH port asked whether it is up."""
+
+    model_config = ConfigDict(frozen=True)
+
+    address: IPv4Address = Field(description="The edge's public address: what the name answers")
+    ssh_port: int = Field(ge=1, le=MAX_PORT, description="Its SSH port: a banner there means the server is up")
+
+
+class DnsState(BaseModel):
+    """The users' name, answered by country by the entry and by every edge (docs/multi-entry.md, stage 2b)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    zones: list[str] = Field(min_length=1, description="The names answered, lower case, no final dot: the users' name first, then any test zone")
+    home: IPv4Address = Field(description="The home entry's public address: the answer at home, and abroad when no edge is up")
+    edges: list[EdgeTarget] = Field(description="The edges, sorted by address: the answer abroad")
+    nameservers: list[str] = Field(min_length=1, description="The names of the servers the zones are delegated to, in order: NS and SOA")
+
+
 class NodeState(BaseModel):
     """Everything a node is to be. `version` is the sha256 of the canonical JSON of the rest:
     the same inputs give the same version, any changed input a new one."""
@@ -180,10 +200,11 @@ class NodeState(BaseModel):
     stats: StatsState = Field(description="Its stats service")
     users: UsersState | None = Field(default=None, description="An edge's users' interface; None (and left out) on an exit")
     routing: RoutingState | None = Field(default=None, description="What an edge sends home; None (and left out) on an exit")
+    dns: DnsState | None = Field(default=None, description="An edge answers the users' name, and passes the web home; None (and left out) without geo DNS")
 
     @model_serializer(mode="wrap")
     def _without_edge_parts(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """An exit's state has no users and no routing, not even as null: its JSON and its version are what they were
+        """An exit's state has no users, routing or dns, not even as null: its JSON and its version are what they were
         before the edge existed."""
         shape: dict[str, Any] = handler(self)
         return {key: value for key, value in shape.items() if key not in EDGE_PARTS or value is not None}
@@ -198,9 +219,10 @@ class NodeState(BaseModel):
         *,
         users: UsersState | None = None,
         routing: RoutingState | None = None,
+        dns: DnsState | None = None,
     ) -> NodeState:
         """The state with its version computed."""
-        body = {"schema": SCHEMA, "role": role, "link": link, "firewall": firewall, "stats": stats, "users": users, "routing": routing}
+        body = {"schema": SCHEMA, "role": role, "link": link, "firewall": firewall, "stats": stats, "users": users, "routing": routing, "dns": dns}
         unsealed = cls.model_validate({"version": "0" * DIGEST_LENGTH, **body})
         return unsealed.model_copy(update={"version": unsealed.digest()})
 
@@ -296,3 +318,11 @@ class Signed(BaseModel):
 class Health(BaseModel):
     ok: bool = Field(default=True, description="Always true: a service that cannot answer does not")
     compiled: AwareDatetime | None = Field(description="When the states were last compiled well; None before the first")
+
+
+class DnsAnswer(BaseModel):
+    """What the entry's own responder asks: the users' name as compiled, and the home networks it answers home."""
+
+    ok: bool = Field(default=True, description="Always true: a refusal has another shape")
+    state: DnsState | None = Field(description="None: geo DNS is not set (GEODNS_*), or nothing is compiled yet")
+    home_networks: list[IPv4Network] = Field(default_factory=list, description="The home country's networks, as an edge's routing has them")

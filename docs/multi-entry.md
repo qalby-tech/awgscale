@@ -165,6 +165,46 @@ the server's private key is put on the edge once by `exits` over SSH, like the l
    it did not park are never touched; TTL 60. It proves the server is up, not its `awg0`: a client moves
    on its next connect (resolved anew), not mid-session.
 
+## Stage 2b: one name for every entry, answered by country (geo DNS)
+
+Decisions (owner, 2026-12-04): the users' one name (`DOMAIN`) is answered by our own DNS servers, by
+the asker's country; the config abroad (`eu.<domain>`, the panel's and the bot's «Вход») goes away;
+the Cloudflare Worker (`cloudflare/edge-watch`) goes away once the name is ours.
+
+* **Who answers.** `DOMAIN` is delegated (NS records in the parent zone) to the entry and to every
+  edge. Each runs the same responder, `awgscale.geodns`: on the entry its own container (host
+  network, the entry's public address, port 53 UDP and TCP), on an edge inside the node agent.
+  Authoritative only: REFUSED outside the zones, SOA and NS at the apex, an empty NOERROR for a type
+  it has nothing of, NXDOMAIN for a name it does not know; TTL 60.
+* **The answer.** The asker is the EDNS client subnet when the resolver sends one, else the
+  resolver's address. In the home networks (the `ru` set, as the edges' routing has it) → the home
+  entry's address. Elsewhere → the edges that answer, or the home entry when none does (it works
+  from abroad, slower; an edge from home may not work at all). `eu.<domain>` → the edges that answer
+  (the configs abroad already handed out). The client subnet is echoed back with its scope.
+* **Whether an edge answers.** Each responder asks every edge's SSH port for its banner itself, a
+  few times a minute: down after 3 failures in a row, up after 2 answers. Nobody up: the edges are
+  all given anyway, as if all were up (the asker's own network is the likelier fault).
+* **Everything else on `DOMAIN`** (the panel, the smart DNS over HTTPS, the app API, Let's Encrypt's
+  HTTP-01 check from abroad) lives on the home entry only: an edge passes TCP 80 and 443 to the home
+  entry's public address as they are, with a PROXY protocol v1 header, and Traefik trusts that
+  header from the edges' addresses only (`EDGE_ADDRESSES` of `site.env`), so the panel's allow-list
+  still sees the asker.
+* **The state.** `control` compiles `DnsState` (the zones, the home entry's address, the edges and
+  their SSH ports, the name servers' names): an edge gets it as `NodeState.dns`, the entry's
+  responder asks the entry's own door for it (with the home networks). No `GEODNS_NAMESERVERS`:
+  no `dns` part, nothing changes.
+
+### Slices
+
+1. `control`: `DnsState`; `geodns`: the responder (answers, health, UDP and TCP), the entry's
+   service; tests on recorded queries with a home and a foreign client subnet.
+2. `node`: an edge answers DNS and passes 80/443 home with PROXY v1; its firewall opens 53, 80, 443.
+3. Stack: the `geodns` container, UFW 53, Traefik's `proxyProtocol.trustedIPs`; `dig` against
+   each server before any delegation; a test zone delegated first.
+4. Delegate `DOMAIN` (Cloudflare: NS records, the A record removed). Rollback: the A record back.
+5. Remove `eu.<domain>` (configs, panel, bot, `EXITS_EDGE_HOST`), the Worker; `ops/switch-entry.sh`
+   moves the home address in `site.env` and redeploys instead of the Cloudflare record.
+
 ## Later stages
 
 2. `edge` role on exit1 and exit3 (~1 week).

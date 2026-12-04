@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from .errors import Forbidden
 from .factory import get_service
 from .identity import Caller, CallerKind
-from .models import DIGEST_LENGTH, Accepted, Health, NodeReport, NodesAnswer, NodeState, Signed, SignRequest
+from .models import DIGEST_LENGTH, Accepted, DnsAnswer, Health, NodeReport, NodesAnswer, NodeState, Signed, SignRequest
 from .service import ControlService
 
 Service = Annotated[ControlService, Depends(get_service)]
@@ -82,3 +82,8 @@ async def sign(body: SignRequest, service: Service) -> Signed:
 @local_router.get("/nodes")
 async def local_nodes(service: Service) -> NodesAnswer:
     return service.nodes()
+
+
+@local_router.get("/dns")
+async def local_dns(service: Service) -> DnsAnswer:
+    return service.dns()

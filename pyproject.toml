@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "apscheduler>=3.10,<4",
+    "dnslib>=0.9.26",
     "fastapi>=0.115",
     "httpx>=0.28.1",
     "psycopg[binary]>=3.2",
@@ -26,3 +27,7 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
 ]
+
+[[tool.mypy.overrides]]
+module = ["dnslib", "dnslib.*"]
+ignore_missing_imports = true

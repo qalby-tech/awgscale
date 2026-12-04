@@ -15,7 +15,7 @@ from awgscale.service.logs import SaidOnce
 from .ca import Authority
 from .compile import Compiler, PublicSsh
 from .identity import Caller, CallerKind
-from .models import Accepted, Health, NodeReport, NodeRole, NodesAnswer, NodeState, NodeSummary, ReportedNode, Signed, SignRequest
+from .models import Accepted, DnsAnswer, Health, NodeReport, NodeRole, NodesAnswer, NodeState, NodeSummary, ReportedNode, Signed, SignRequest
 from .reach import Reach, tcp_reaches
 from .reports import Reports
 from .settings import ControlSettings
@@ -48,6 +48,7 @@ class ControlService:
         self.__link_addresses: dict[int, IPv4Address] = {}
         self.__public_ssh: dict[int, PublicSsh] = {}
         self.__compiled: datetime | None = None
+        self.__dns = DnsAnswer(state=None)
         self.__changed = asyncio.Event()          # set, and replaced by a fresh one, when any version changes
 
     # ── the compile ──────────────────────────────────────────────────────────
@@ -80,6 +81,8 @@ class ControlService:
         self.__roles = dict(compiled.roles)
         self.__link_addresses = dict(compiled.link_addresses)
         self.__public_ssh = dict(compiled.public_ssh)
+        if compiled.dns is None or compiled.home_networks:
+            self.__dns = DnsAnswer(state=compiled.dns, home_networks=compiled.home_networks)
         self.__compiled = self.__clock()
         if before != after:
             for index in sorted(set(before) | set(after)):
@@ -141,6 +144,10 @@ class ControlService:
         return reached
 
     # ── what the entry's own services ask ────────────────────────────────────
+
+    def dns(self) -> DnsAnswer:
+        """The users' name for the entry's own responder: the last compile that could read the home networks."""
+        return self.__dns
 
     def health(self) -> Health:
         return Health(compiled=self.__compiled)

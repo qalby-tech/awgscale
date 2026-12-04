@@ -55,9 +55,33 @@ class ControlSettings(BaseSettings):
     server_cert: Path = Field(default=Path("/pki/control.crt"), description="The service's own certificate, signed by the CA (made by ca-init)")
     ca_days: int = Field(default=3650, ge=1, description="Days the CA's certificate is valid")
     cert_days: int = Field(default=825, ge=1, description="Days a certificate signed by the CA is valid")
+    dns_zones: str = Field(
+        default="",
+        validation_alias="GEODNS_ZONES",
+        description="The names the geo DNS answers, space separated, the users' name (DOMAIN) first; empty: no geo DNS",
+    )
+    dns_home: IPv4Address | None = Field(default=None, validation_alias="GEODNS_HOME", description="The home entry's public address the name answers")
+    dns_nameservers: str = Field(
+        default="",
+        validation_alias="GEODNS_NAMESERVERS",
+        description="The names of the servers the zones are delegated to, space separated (their A records live in the parent zone)",
+    )
     poll_seconds: float = Field(default=60, gt=0, description="How long GET /v1/state waits for a new version before it answers 304")
     compile_seconds: float = Field(default=15, gt=0, description="Seconds between two compiles of the nodes' states")
 
+
+    @property
+    def zones(self) -> list[str]:
+        return [name.strip(".").lower() for name in self.dns_zones.split()]
+
+    @property
+    def nameservers(self) -> list[str]:
+        return [name.strip(".").lower() for name in self.dns_nameservers.split()]
+
+    @field_validator("dns_home", mode="before")
+    @classmethod
+    def _no_home_when_empty(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("users_conf", mode="before")
     @classmethod
