@@ -1008,7 +1008,8 @@ async def ask_name():
         def datagram_received(self, data, addr):
             got.set_result(data)
 
-    transport, _ = await loop.create_datagram_endpoint(Client, remote_addr=("127.0.0.1", DNS_PORT))
+    # asked from another /24 than home's 127.0.0.2: the home entry's own network counts as home
+    transport, _ = await loop.create_datagram_endpoint(Client, local_addr=("127.1.0.1", 0), remote_addr=("127.0.0.1", DNS_PORT))
     transport.sendto(DNSRecord.question("net.example.org").pack())
     try:
         return DNSRecord.parse(await asyncio.wait_for(got, 3))

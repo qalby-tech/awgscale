@@ -38,6 +38,7 @@ SOA_SERIAL = 1                  # the answers follow the edges' health, not a se
 SOA_REFRESH = 3600
 SOA_RETRY = 600
 SOA_EXPIRE = 86400
+HOME_PREFIX = 24                # the home entry's own network: its resolvers and the users' DNS on it ask as home
 
 
 class Transport(Enum):
@@ -113,8 +114,11 @@ class Responder:
         self.__home_networks = Networks(home_networks)
 
     def is_home(self, asker: IPv4Address | None) -> bool:
-        """Not known counts as home: the home entry works from abroad, an edge may not work from home."""
-        return asker is None or asker in self.__home_networks
+        """Not known counts as home: the home entry works from abroad, an edge may not work from home. The home
+        entry's own network counts as home even when the country's list leaves it out (a hosting's new block)."""
+        if asker is None or asker in self.__home_networks:
+            return True
+        return self.__state is not None and asker in IPv4Network(f"{self.__state.home}/{HOME_PREFIX}", strict=False)
 
     def __soa(self, state: DnsState, zone: str) -> RR:
         times = (SOA_SERIAL, SOA_REFRESH, SOA_RETRY, SOA_EXPIRE, TTL_SECONDS)
