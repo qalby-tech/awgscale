@@ -163,7 +163,8 @@ the server's private key is put on the edge once by `exits` over SSH, like the l
    edges' name (3 attempts); one that never answers is renamed to `edge-parked.<name>` and renamed back
    once it answers every attempt. Nobody answering changes nothing, so the name is never emptied; records
    it did not park are never touched; TTL 60. It proves the server is up, not its `awg0`: a client moves
-   on its next connect (resolved anew), not mid-session.
+   on its next connect (resolved anew), not mid-session. Removed with slice 5 of stage 2b (2026-12-05):
+   `geodns` answers `eu.<domain>` with the edges that answer.
 
 ## Stage 2b: one name for every entry, answered by country (geo DNS)
 
@@ -205,7 +206,7 @@ the Cloudflare Worker (`cloudflare/edge-watch`) goes away once the name is ours.
 5. One config for everyone: the choice of the entry goes from the panel, the bot and the API
    (`?entry=eu`, `UserEntry`). `eu.<domain>` stays answered by `geodns` (the edges that answer) for
    the configs made before; `EXITS_EDGE_HOST` stays as the name the panel resolves to show an
-   edge as handed out. Then the Worker and the `eu.<domain>` records in Cloudflare go;
+   edge as handed out. Then the Worker and the `eu.<domain>` records in Cloudflare go (done 2026-12-05);
    `ops/switch-entry.sh` moves the A record of the name server that is the entry instead of the
    name's own (each entry answers its own address as home).
 
