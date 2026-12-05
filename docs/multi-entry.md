@@ -206,8 +206,8 @@ the Cloudflare Worker (`cloudflare/edge-watch`) goes away once the name is ours.
    (`?entry=eu`, `UserEntry`). `eu.<domain>` stays answered by `geodns` (the edges that answer) for
    the configs made before; `EXITS_EDGE_HOST` stays as the name the panel resolves to show an
    edge as handed out. Then the Worker and the `eu.<domain>` records in Cloudflare go;
-   `ops/switch-entry.sh` moves the home address in `site.env` and redeploys instead of the
-   Cloudflare record.
+   `ops/switch-entry.sh` moves the A record of the name server that is the entry instead of the
+   name's own (each entry answers its own address as home).
 
 ## Later stages
 

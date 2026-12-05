@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================================
 # switch-entry.sh — run ON THE OPERATOR MACHINE. Moves the users from one entry server to
-# another by hand: the name in their configs (DOMAIN of site.env) is pointed at the
-# other server in Cloudflare, and this machine's ssh_config follows.
+# another by hand, in Cloudflare, and this machine's ssh_config follows. What moves:
+#   * geo DNS (GEODNS_NAMESERVERS set, DOMAIN delegated to them): the A record of the
+#     name server that is the entry (the one pointing at it now). Each entry answers its
+#     own address as home; the edges answer the home their control gives them;
+#   * without geo DNS: the A record of the name in the users' configs (DOMAIN).
 #
 #   ops/switch-entry.sh status          where the name points, and what each entry looks like
 #   ops/switch-entry.sh check <to>      every check of <to>, changes nothing
@@ -18,7 +21,8 @@
 #
 # After a switch:
 #   * `entry` in ssh_config is the new server, the previous one becomes `entry-old`;
-#   * clients that keep a resolved address reconnect (VPN off and on) — TTL is 30 s.
+#   * clients that keep a resolved address reconnect (VPN off and on) — TTL is 30 s
+#     without geo DNS; with it, resolvers keep the name servers' records up to their TTL.
 # =============================================================================
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,6 +30,8 @@ SSH_CONFIG=$HERE/ssh_config
 . "$HERE/site.sh"
 site_env DOMAIN ZONE
 NAME=$DOMAIN
+NAMESERVERS=${GEODNS_NAMESERVERS:-}
+RU_SUBNET=77.88.8.0/24    # an asker in Russia (ECS): the name servers answer it with home
 TOKEN_FILE=${CLOUDFLARE_TOKEN_FILE:-$HOME/.config/awgscale/cloudflare-token}
 CF=https://api.cloudflare.com/client/v4
 CONF=$HERE/clients/zz_selftest.conf
@@ -57,14 +63,45 @@ cloudflare() {            # cloudflare <method> <path> [json body]
         -H 'Content-Type: application/json' ${3:+--data "$3"}
 }
 
-record() {                # → "<zone id> <record id> <address>"
-    local zone answer
+zone_id() {
+    local zone
     [ -r "$TOKEN_FILE" ] || die "no Cloudflare token at $TOKEN_FILE"
     zone=$(cloudflare GET "/zones?name=$ZONE" | jq -r 'if .success then .result[0].id // empty else empty end')
     [ -n "$zone" ] || die "Cloudflare: zone $ZONE not found (or the token cannot read it)"
-    answer=$(cloudflare GET "/zones/$zone/dns_records?type=A&name=$NAME")
-    [ "$(jq '.result | length' <<<"$answer")" = 1 ] || die "Cloudflare: expected exactly one A record for $NAME"
-    echo "$zone $(jq -r '.result[0].id + " " + .result[0].content' <<<"$answer")"
+    echo "$zone"
+}
+
+a_record() {              # a_record <zone id> <name> → "<record id> <address>" of its one A record
+    local answer
+    answer=$(cloudflare GET "/zones/$1/dns_records?type=A&name=$2")
+    [ "$(jq '.result | length' <<<"$answer")" = 1 ] || die "Cloudflare: expected exactly one A record for $2"
+    jq -r '.result[0].id + " " + .result[0].content' <<<"$answer"
+}
+
+record() {                # → "<zone id> <record id> <address> <name moved>": what points the users at the entry
+    local zone name id address entry
+    zone=$(zone_id) || exit 1
+    if [ -z "$NAMESERVERS" ]; then
+        read -r id address < <(a_record "$zone" "$NAME") || exit 1
+        echo "$zone $id $address $NAME"
+        return
+    fi
+    entry=$(address_of entry)
+    for name in $NAMESERVERS; do
+        read -r id address < <(a_record "$zone" "$name") || exit 1
+        if [ "$address" = "$entry" ]; then
+            echo "$zone $id $address $name"
+            return
+        fi
+    done
+    die "Cloudflare: none of $NAMESERVERS points at the entry ($entry)"
+}
+
+answers() {               # → what each name server answers an asker in Russia for the name
+    local name
+    for name in $NAMESERVERS; do
+        echo "  $name: $(dig +short +time=4 +tries=1 +subnet=$RU_SUBNET "$NAME" A "@$name" | sort | paste -sd' ')"
+    done
 }
 
 # ── the checks of a server ───────────────────────────────────────────────────
@@ -155,8 +192,9 @@ PY
 
 case "${1:-}" in
     status)
-        read -r _ _ now < <(record) || exit 1
-        echo "в Cloudflare $NAME → $now; публичный DNS: $(dig +short +time=4 "$NAME" @1.1.1.1 | head -1)"
+        read -r _ _ now moved < <(record) || exit 1
+        echo "в Cloudflare $moved → $now; публичный DNS для $NAME: $(dig +short +time=4 "$NAME" @1.1.1.1 | sort | paste -sd' ')"
+        [ -z "$NAMESERVERS" ] || { echo "серверы имён спрашивающему из России:"; answers; }
         for host in entry entry-old; do
             address=$(address_of "$host")
             mark=; [ "$address" = "$now" ] && mark=" ← пользователи здесь"
@@ -173,8 +211,8 @@ case "${1:-}" in
     to)
         [ -n "${2:-}" ] || die "Usage: $0 to <host|address> [force]"
         to=$(address_of "$2")
-        read -r zone id now < <(record) || exit 1
-        [ "$now" != "$to" ] || die "$NAME уже указывает на $to"
+        read -r zone id now moved < <(record) || exit 1
+        [ "$now" != "$to" ] || die "$moved уже указывает на $to"
         say "проверка $2 ($to) перед переключением с $now"
         if ! check "$to" "$now"; then
             [ "${3:-}" = force ] || die "не все проверки прошли — имя не переключено (переключить всё равно: $0 to $2 force)"
@@ -182,9 +220,14 @@ case "${1:-}" in
         fi
         answer=$(cloudflare PATCH "/zones/$zone/dns_records/$id" "{\"content\": \"$to\"}")
         [ "$(jq -r .success <<<"$answer")" = true ] || die "Cloudflare не принял: $(jq -c .errors <<<"$answer")"
-        say "$NAME → $to в Cloudflare"
+        say "$moved → $to в Cloudflare"
         follow "$to" "$now" || die "ssh_config не исправлен: поправьте Host entry / entry-old руками"
         say "ssh_config: entry = $to, entry-old = $now"
+        if [ -n "$NAMESERVERS" ]; then
+            say "серверы имён спрашивающему из России (края отдают дом, который им дал control):"
+            answers
+            exit 0
+        fi
         for i in $(seq 1 12); do
             [ "$(dig +short +time=4 "$NAME" @1.1.1.1 | head -1)" = "$to" ] && { say "публичный DNS уже отдаёт $to"; break; }
             sleep 10
