@@ -9,6 +9,8 @@ on a computer and its command line.
 | `core/` | Rust, shared by every app: the join link (`awgscale://join?h=…&c=…` or the panel's `https://<domain>/i/<code>`), a connection given by hand (`manual.rs`: an AmneziaVPN key `vpn://…`, its QR code, an AmneziaWG config), the invitation, the app API inside the tunnel (`http://172.16.17.1:8088/app/api`), the saved network, the device's settings, and the tunnel's shape. |
 | `shell/` | The Tauri crate: the window and the commands its interface calls. Every request to the network and every secret stays here, in Rust. `packaging/` holds the systemd unit, the `.deb` scripts and the Windows installer's hooks. |
 | `ui/` | The interface: React + Vite, the approved screens (start, connection, location, settings, the owner's tabs). The countries' flags are pictures of [country-flag-icons](https://gitlab.com/catamphetamine/country-flag-icons) (MIT, `ui/LICENSE-country-flag-icons`), not emoji: Windows draws no flag emoji. |
+| `core/` as the SDK | `device::Device` is where a program starts: join, up, down, the exits, the protection, the route; `core/README.md` shows how. |
+| `cli/` | Rust, `qalby-client`: the network's side of the command line (join, up with the joined network, net, location, protect, route, autostart, forget, `--json`), each through `Device`. `qalby` hands those commands to it; the packages put it in `/usr/libexec/awgscale/`. |
 | `qalby/` | Go, on amneziawg-go: `qalby daemon` (root / SYSTEM) holds the tunnel; the app and `qalby up / down / status` ask it over `/run/awgscale/control.sock` (root and the group `awgscale`) or `\\.\pipe\awgscale` (owned by SYSTEM, open to the people logged on). Linux: an awg-quick-style full tunnel (fwmark, its own table, rules at fixed priorities), nftables, systemd-resolved. Windows: Wintun, routes and DNS by winipcfg, the WFP rules of wireguard-windows (`windows/firewall`, a copy with its notice). |
 | `android/` | The phone's side (a Tauri plugin): Kotlin `TunnelPlugin` (asks Android for the VPN, the `awgscale://` link the app was opened with) and `AwgVpnService` (the tunnel, in its own process `:tunnel`, a foreground service), and the Rust `PhoneTunnel` that is the core's `Tunnel` on Android. The tunnel itself is `qalby/cmd/libawgscale` (`libawgscale.so`): `qalby/mobile` on the desktop's amneziawg-go and `conf.Parse`. |
 | `shell/gen/android/` | The Android project `tauri android init` made (Tauri expects it here), with the app's own changes: minSdk 26, the release key from the environment, the `awgscale://join` intent filter, the page kept between the system bars. |
@@ -21,7 +23,8 @@ on a computer and its command line.
 ```
 app/check.sh            the core: format, clippy, tests (cargo on this machine, or a container); the interface's tests (vitest, in the build image)
 app/build.sh check      the interface's lint and types, clippy on the app (in a container)
-app/build.sh            qalby, then the app and its .deb (in a container): target/release/bundle/deb/
+app/build.sh            qalby, qalby-client, then the app and its .deb (in a container): target/release/bundle/deb/
+app/build.sh cli        no window: qalby, qalby-client and the units in awgscale-cli_<version>_amd64.deb: target/release/bundle/cli/
 app/qalby/build.sh      qalby and testserver for Linux, vet and tests; Windows must still compile
 app/tests/tunnel.sh     the Linux tunnel, sealed off (run app/build.sh first)
 app/tests/screens.sh    the screens' pictures: target/screens/

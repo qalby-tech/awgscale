@@ -31,6 +31,8 @@ pub enum Error {
     NoOwnerPart,
     /// An invitation is made at the network's domain: a connection given by hand has none to make it at.
     NoDomain,
+    /// The tunnel is up but the network's server does not answer the app: it has no app API yet.
+    NoAppApi,
 }
 
 impl std::fmt::Display for Error {
@@ -63,6 +65,10 @@ impl std::fmt::Display for Error {
             Self::NoOwnerPart => {
                 say("Сервер сети ещё не умеет этого — его нужно обновить", "The network's server cannot do this yet — it needs an update")
             }
+            Self::NoAppApi => say(
+                "VPN работает, но сервер сети ещё не отвечает приложению — его нужно обновить",
+                "The VPN works, but the network's server does not answer the app yet — it needs an update",
+            ),
             Self::NoDomain => {
                 say("Приглашение делается в сети, куда вступили по ссылке", "Invitations are made in a network joined by a link")
             }

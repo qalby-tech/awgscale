@@ -3,8 +3,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -123,4 +125,27 @@ func stop(running *mgr.Service) {
 			return
 		}
 	}
+}
+
+// ClientPackaged: on Windows the installer puts qalby-client next to qalby.
+const ClientPackaged = ""
+
+const executableSuffix = ".exe"
+
+// runClient runs the client and gives back its exit code.
+func runClient(path string, arguments []string) int {
+	command := exec.Command(path, arguments...)
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	err := command.Run()
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		return exited.ExitCode()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "qalby:", err)
+		return 1
+	}
+	return 0
 }

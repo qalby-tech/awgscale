@@ -41,11 +41,7 @@ async fn asked<T>(state: &AppState, answer: Result<T, Error>) -> Answer<T> {
         Err(Error::OutsideTunnel) => {
             let tunnel = Arc::clone(&state.tunnel);
             let up = blocking(move || Ok(tunnel.state())).await? == TunnelState::Up;
-            Err(if up {
-                "VPN работает, но сервер сети ещё не отвечает приложению — его нужно обновить".to_owned()
-            } else {
-                shown(Error::OutsideTunnel)
-            })
+            Err(shown(if up { Error::NoAppApi } else { Error::OutsideTunnel }))
         }
         other => other.map_err(shown),
     }

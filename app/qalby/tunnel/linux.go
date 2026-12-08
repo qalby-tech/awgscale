@@ -131,6 +131,9 @@ func validMarks() error {
 
 // firewall: nothing from outside may pretend to be the tunnel's address, and the answers to the
 // tunnel's own UDP packets keep their mark (the rules of awg-quick, add_default).
+// A connection that came in by another interface (SSH to a server, say) is answered the way it came:
+// its first packet marks the connection, and the machine's answers carry the tunnel's mark, which
+// sends them by the main table (and past the kill switch) instead of into the tunnel.
 // With the kill switch, whatever the machine sends goes into the tunnel or nowhere: only the
 // tunnel's own packets (marked), the loopback, multicast and the networks sent around it may
 // leave by another way.
@@ -140,6 +143,7 @@ func firewall(config *conf.Config, table string, options Options) error {
 	fmt.Fprintf(&rules, "add chain inet %s preraw { type filter hook prerouting priority -300; }\n", firewallTable)
 	fmt.Fprintf(&rules, "add chain inet %s premangle { type filter hook prerouting priority -150; }\n", firewallTable)
 	fmt.Fprintf(&rules, "add chain inet %s postmangle { type filter hook postrouting priority -150; }\n", firewallTable)
+	fmt.Fprintf(&rules, "add chain inet %s answers { type route hook output priority -150; }\n", firewallTable)
 	for _, address := range config.Addresses {
 		name := "ip"
 		if address.Addr().Is6() {
@@ -150,6 +154,8 @@ func firewall(config *conf.Config, table string, options Options) error {
 	}
 	fmt.Fprintf(&rules, "add rule inet %s postmangle meta l4proto udp mark %s ct mark set mark\n", firewallTable, table)
 	fmt.Fprintf(&rules, "add rule inet %s premangle meta l4proto udp meta mark set ct mark\n", firewallTable)
+	fmt.Fprintf(&rules, "add rule inet %s premangle iifname != { \"lo\", \"%s\" } ct state new ct mark set %s\n", firewallTable, InterfaceName, table)
+	fmt.Fprintf(&rules, "add rule inet %s answers ct mark %s meta mark set ct mark\n", firewallTable, table)
 	if options.KillSwitch {
 		fmt.Fprintf(&rules, "add chain inet %s killswitch { type filter hook output priority 0; policy accept; }\n", firewallTable)
 		accepted := []string{

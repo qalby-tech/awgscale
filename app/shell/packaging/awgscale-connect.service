@@ -1,0 +1,20 @@
+# Brings root's network up when the machine starts (qalby autostart on|off switches it): the network
+# joined as root (qalby join … run as root, kept in /root/.local/share/tech.qalby.awgscale).
+[Unit]
+Description=awgscale VPN: the network up at boot
+Requires=awgscale.service
+After=awgscale.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root
+ExecStart=/usr/bin/qalby up
+ExecStop=/usr/bin/qalby down
+# the server may not answer yet while the network comes up
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

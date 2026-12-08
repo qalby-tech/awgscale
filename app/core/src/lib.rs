@@ -3,9 +3,11 @@
 //!
 //! A device joins a network with a link (`join`), exchanges it for a user of its
 //! own (`invite`), keeps the result (`profile`), brings its tunnel up (`tunnel`)
-//! and, inside the tunnel, asks the network about itself (`api`).
+//! and, inside the tunnel, asks the network about itself (`api`). `device::Device` puts
+//! these together: it is where a program that uses this crate starts.
 
 pub mod api;
+pub mod device;
 pub mod error;
 pub mod invite;
 pub mod join;

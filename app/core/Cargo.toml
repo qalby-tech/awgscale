@@ -1,6 +1,7 @@
 [package]
 name = "awgscale-client"
-description = "What every awgscale app shares: the join link, the invitation, the app API, the saved network and the tunnel's shape"
+description = "The awgscale SDK: what every awgscale app shares — joining, the tunnel of a computer, the app API (exits, protection, route)"
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

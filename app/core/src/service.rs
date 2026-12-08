@@ -17,6 +17,8 @@ use crate::tunnel::{Tunnel, TunnelOptions, TunnelReport, TunnelState};
 pub const CHANNEL_PATH: &str = "/run/awgscale/control.sock";
 #[cfg(windows)]
 pub const CHANNEL_PATH: &str = r"\\.\pipe\awgscale";
+/// Another place of the service's channel (app/qalby/cmd/qalby takes it too).
+pub const CHANNEL_VARIABLE: &str = "AWGSCALE_SOCKET";
 /// Bringing the tunnel up waits for the server's first answer (20 s in the service). On Windows the
 /// pipe has no timeout of its own: the service keeps to its own 60 s there.
 #[cfg(unix)]
@@ -91,9 +93,11 @@ impl ServiceTunnel {
         Self { socket }
     }
 
-    /// The service at its usual place. Asked anew each time: it may be installed or started later.
+    /// The service at its usual place (or where AWGSCALE_SOCKET says, as qalby itself takes it). Asked
+    /// anew each time: it may be installed or started later.
     pub fn usual() -> Self {
-        Self::new(PathBuf::from(CHANNEL_PATH))
+        let given = std::env::var_os(CHANNEL_VARIABLE).filter(|given| !given.is_empty());
+        Self::new(given.map(PathBuf::from).unwrap_or_else(|| PathBuf::from(CHANNEL_PATH)))
     }
 
     fn ask(&self, request: &Request<'_>) -> Result<TunnelReport, Error> {

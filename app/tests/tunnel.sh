@@ -7,16 +7,18 @@
 #            keys, and the app API stand-in on its tunnel address 172.16.17.1:8088
 #   client:  qalby daemon at its usual socket, driven by qalby and by the app
 #   noipv6:  a client on a machine with IPv6 switched off
-# Run app/build.sh first: the app checked here is the one the .deb carries.
+# Run app/build.sh first: the app and qalby-client checked here are the ones the .deb carries.
 # =============================================================================
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=awgscale-app-build:local
 RUN=awgtest-$$
 APP=$HERE/target/release/awgscale-app
+CLIENT=$HERE/target/release/qalby-client
 docker build -q -t "$IMAGE" "$HERE/docker" >/dev/null
 "$HERE/qalby/build.sh" >/dev/null || { echo "tunnel: qalby does not build"; exit 1; }
 [ -x "$APP" ] || { echo "tunnel: no app built (app/build.sh)"; exit 1; }
+[ -x "$CLIENT" ] || { echo "tunnel: no qalby-client built (app/build.sh)"; exit 1; }
 # the files the containers share (the configs, the logs) live in a volume of the run, gone with it
 cleanup() {
     docker rm -f "$RUN-server" "$RUN-client" "$RUN-noipv6" >/dev/null 2>&1
@@ -30,7 +32,8 @@ start() {   # <name> <IPv6 off: 0|1> [more docker flags]
     docker run -d --name "$RUN-$name" --network "$RUN" --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
         --cap-add CHOWN --cap-add SETUID --cap-add SETGID --device /dev/net/tun \
         --sysctl net.ipv6.conf.all.disable_ipv6=$off --sysctl net.ipv4.conf.all.src_valid_mark=1 \
-        -v "$HERE/target/qalby":/qalby:ro -v "$HERE/tests":/tests:ro -v "$APP":/usr/bin/awgscale-app:ro -v "$RUN":/shared \
+        -v "$HERE/target/qalby":/qalby:ro -v "$HERE/tests":/tests:ro -v "$APP":/usr/bin/awgscale-app:ro \
+        -v "$CLIENT":/usr/libexec/awgscale/qalby-client:ro -v "$RUN":/shared \
         -e AWGSCALE_HANDSHAKE_FRESH=8 "$@" "$IMAGE" sleep infinity >/dev/null
 }
 start server 0; start client 0; start noipv6 1
@@ -93,6 +96,36 @@ check "and leaves the other VPN's rules alone" "[ \$(inside client ip rule show 
 inside server sh -c "sed 's/^PrivateKey = .*/PrivateKey = YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=/' /shared/client.conf > /shared/wrong.conf"
 check "a key the server does not know: a plain refusal, the network given back" \
     "[[ \$(inside client /qalby/qalby up /shared/wrong.conf 2>&1) == *'сервер не ответил'* ]] && ! inside client ip link show awgscale0"
+
+# a connection from outside (SSH to a server, say) is answered around the tunnel, kill switch or not
+client_ip=$(inside client hostname -i | awk '{print $1}')
+inside client sh -c 'python3 -m http.server 8099 --bind 0.0.0.0 > /dev/null 2>&1 &'
+sleep 0.5
+for kill in 0 1; do
+    inside client sh -c "AWGSCALE_LOCAL_AROUND=0 AWGSCALE_KILL_SWITCH=$kill /qalby/qalby up /shared/client.conf" >/dev/null 2>&1
+    check "a connection from outside is answered (kill switch $kill)" "inside server curl -sf --max-time 5 -o /dev/null http://$client_ip:8099/"
+done
+check "while the machine's own traffic still goes into the tunnel" "inside client ip -4 route get 203.0.113.9 | grep -q 'dev awgscale0'"
+inside client /qalby/qalby down >/dev/null
+inside client pkill -f "http.server 8099"
+
+# the command line without the window: qalby hands the network's commands to qalby-client
+cli() { inside client sh -c "HOME=/root/cli LANG=C /qalby/qalby $*" 2>&1; }
+DATA=/root/cli/.local/share/tech.qalby.awgscale
+check "qalby join takes a config given by hand" "[[ \$(cli join /shared/client.conf --name box-1) == *'Joined'* ]]"
+check "the network is kept for its user only" "[ \$(inside client stat -c %a $DATA/network.json) = 600 ]"
+check "qalby up brings the joined network up" "[[ \$(cli up) == up* ]] && [[ \$(status) == *'\"state\":\"up\"'* ]]"
+check "the network behind the config is found: qalby net asks it" "[[ \$(cli net --json) == *'\"name\":\"test_laptop\"'* ]]"
+check "qalby location lists the exits" "[[ \$(cli location) == *'exit4-de'* ]]"
+check "a country of several exits is refused, naming them" "! cli location nl && [[ \$(cli location nl) == *'exit2-nl (2)'* ]]"
+check "a country of one exit chooses it" "cli location fi && inside server grep -q 'choose 3' /shared/standin.log"
+check "qalby protect chooses the protection" "cli protect pro && inside server grep -q 'filter taken pro' /shared/standin.log"
+check "qalby route chooses the route" "cli route all && inside server grep -q 'route all' /shared/standin.log"
+check "a level it does not know: the usage, code 2" "cli protect loud; [ \$? -eq 2 ]"
+check "a command it does not know: the usage, code 2" "inside client /qalby/qalby fly >/dev/null 2>&1; [ \$? -eq 2 ]"
+check "the usage names the network's commands" "[[ \$(inside client /qalby/qalby --help 2>&1) == *'join <link'* ]]"
+check "qalby forget: the tunnel down, the network gone" "cli forget && ! inside client test -e $DATA/network.json && [[ \$(status) == *'\"state\":\"down\"'* ]]"
+check "nothing joined: qalby up says so" "[[ \$(cli up) == *'not in a network yet'* ]]"
 
 # IPv6 switched off on the machine: the tunnel still comes up, IPv4 only
 daemon noipv6
