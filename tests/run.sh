@@ -90,6 +90,9 @@ if [ $# -eq 0 ]; then
     bash "$HERE/../app/tests/screens.sh" || rc=1
     echo "── app/tests/tunnel.sh"
     bash "$HERE/../app/tests/tunnel.sh" | grep -vE '^ok ' || rc=1
+    echo "── app/build.sh cli, app/tests/deb.sh"
+    bash "$HERE/../app/build.sh" cli >/dev/null || { echo "app: the headless package does not build"; rc=1; }
+    bash "$HERE/../app/tests/deb.sh" || rc=1
     # the app on Android: the APK, then the emulator (it needs KVM; without it, skipped and said so)
     echo "── app/build-android.sh, app/tests/android.sh"
     if [ -c /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then

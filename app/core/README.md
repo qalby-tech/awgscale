@@ -68,6 +68,15 @@ qalby route [smart | all]
 qalby autostart [on | off]        root: the network joined as root up at boot
 ```
 
+The owner of the network, from the owner's device:
+
+```
+qalby exits | exit <number | name> on|off       off: its people go to the other exits
+qalby people [<group> | none] | pause <name>... | resume <name>... | remove <name>... --yes
+qalby invite [--group <group>] [--uses 1-10] [--days 1-30]
+qalby mode [list | foreign] | rules | rule <rule> exit|direct|block|off | journal
+```
+
 `--json` after any of them: the answer as JSON for a program; a failure is one line on
 stderr and code 1, a command it does not know code 2. On a server reached by SSH the
 tunnel answers connections that came in by another interface the way they came: SSH

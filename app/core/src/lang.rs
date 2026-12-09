@@ -57,6 +57,8 @@ const KNOWN: &[(&str, &str)] = &[
     ("мимо VPN нельзя отправить всё", "not everything can bypass the VPN"),
     ("нет прав управлять VPN", "no right to run the VPN"),
     ("Устройство ещё не в сети", "The device is not in a network yet"),
+    ("Такого выхода нет", "No such exit"),
+    ("Другого включённого выхода нет", "No other exit is on"),
     ("служба awgscale не запущена", "the awgscale service is not running"),
     ("служба awgscale не ответила", "the awgscale service did not answer"),
     ("служба awgscale ответила непонятно", "the awgscale service gave an unclear answer"),

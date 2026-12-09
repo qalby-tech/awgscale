@@ -62,6 +62,7 @@
         },
         "postInstallScript": "packaging/postinst.sh",
         "preRemoveScript": "packaging/prerm.sh",
+        "postRemoveScript": "packaging/postrm.sh",
         "conflicts": [
           "awgscale-cli"
         ],

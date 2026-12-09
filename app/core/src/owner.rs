@@ -262,6 +262,33 @@ pub fn base_of(host: &str) -> String {
     format!("https://{host}")
 }
 
+/// What an exit switched back on takes from the largest share, in percent (the window takes the same step).
+pub const SHARE_STEP: u32 = 5;
+
+/// An exit (by its position) switched off or back on, the sum kept at 100: off, its share goes to the exit with the
+/// largest share; back on, it takes one step from that exit. None when no other exit could give or take.
+pub fn toggled_off(shares: &[u32], position: usize) -> Option<Vec<u32>> {
+    let (largest, &most) = shares
+        .iter()
+        .enumerate()
+        .filter(|(other, _)| *other != position)
+        .max_by_key(|(other, share)| (**share, std::cmp::Reverse(*other)))?;
+    let mine = *shares.get(position)?;
+    if most == 0 {
+        return None;
+    }
+    let mut next = shares.to_vec();
+    if mine > 0 {
+        next[largest] += mine;
+        next[position] = 0;
+    } else {
+        let taken = SHARE_STEP.min(most);
+        next[largest] -= taken;
+        next[position] = taken;
+    }
+    Some(next)
+}
+
 impl AppClient {
     /// The network: exits, rules, groups of people. None: the server has no owner's part yet.
     pub async fn network(&self) -> Result<Option<Network>, Error> {
@@ -436,5 +463,14 @@ mod tests {
         assert_eq!(invitation_link(&base_of("vpn.example.org"), "AAAA"), "https://vpn.example.org/i/AAAA");
         assert_eq!(invitation_link("https://vpn.example.org/", "AAAA"), "https://vpn.example.org/i/AAAA");
         assert_eq!(serde_json::to_value(Mode::Foreign).unwrap(), serde_json::json!("geo"));
+    }
+
+    #[test]
+    fn an_exit_switched_off_gives_its_share_and_back_on_takes_a_step() {
+        assert_eq!(toggled_off(&[50, 17, 33], 1), Some(vec![67, 0, 33]));
+        assert_eq!(toggled_off(&[67, 0, 33], 1), Some(vec![62, 5, 33]));
+        assert_eq!(toggled_off(&[100, 0], 0), None);
+        assert_eq!(toggled_off(&[100], 0), None);
+        assert_eq!(toggled_off(&[50, 50], 3), None);
     }
 }

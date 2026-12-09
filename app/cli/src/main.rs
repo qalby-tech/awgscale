@@ -8,6 +8,12 @@
 //! qalby protect [auto | std | off | kids | pro | proplus | ultimate]
 //! qalby route [smart | all]
 //! qalby autostart [on | off]
+//!
+//! the owner of the network:
+//! qalby exits | exit <exit> on|off
+//! qalby people [<group>] | pause <name>… | resume <name>… | remove <name>… --yes
+//! qalby invite [--group <group>] [--uses <1–10>] [--days <1–30>]
+//! qalby mode [list | foreign] | rules | rule <rule> exit|direct|block|off | journal
 //! ```
 //!
 //! `--json` anywhere: the answer as JSON on stdout, for a program. A failure is one line on
@@ -23,6 +29,7 @@ use awgscale_client::api::{Destination, Exit, Filter, FilterWish, Route};
 use awgscale_client::device::Device;
 use awgscale_client::invite::is_device_name;
 use awgscale_client::lang::{self, say, Language};
+use awgscale_client::owner::{InvitationWish, Mode, Network, OwnerExit, RuleChange, Way};
 use awgscale_client::profile::NetworkKind;
 use awgscale_client::Error;
 
@@ -30,6 +37,17 @@ use output::Output;
 
 const JSON_FLAG: &str = "--json";
 const NAME_FLAG: &str = "--name";
+const GROUP_FLAG: &str = "--group";
+const USES_FLAG: &str = "--uses";
+const DAYS_FLAG: &str = "--days";
+const YES_FLAG: &str = "--yes";
+/// How many devices an invitation lets in, and for how many days, unless told.
+const USUAL_USES: u32 = 1;
+const USUAL_DAYS: u32 = 7;
+const USES_LIMIT: u32 = 10;
+const DAYS_LIMIT: u32 = 30;
+/// The people in no group, as the server names them.
+const NO_GROUP: &str = "none";
 const STDIN: &str = "-";
 const AUTO: &str = "auto";
 const ON: &str = "on";
@@ -56,6 +74,54 @@ enum Command {
     Route(Option<String>),
     Autostart(Option<bool>),
     Forget,
+    Exits,
+    SwitchExit { exit: String, on: bool },
+    People(Option<String>),
+    Pause { names: Vec<String>, on: bool },
+    Remove(Vec<String>),
+    Invite { group: Option<String>, uses: u32, days: u32 },
+    Mode(Option<Mode>),
+    Rules,
+    Rule { rule: String, way: Way },
+    Journal,
+}
+
+/// The flags a command may be given, taken out of its words.
+struct Flags {
+    name: Option<String>,
+    group: Option<String>,
+    uses: Option<String>,
+    days: Option<String>,
+    yes: bool,
+}
+
+impl Flags {
+    fn take(arguments: &mut Vec<String>) -> Option<Self> {
+        let yes = take_flag(arguments, YES_FLAG);
+        Some(Self {
+            name: take_value(arguments, NAME_FLAG)?,
+            group: take_value(arguments, GROUP_FLAG)?,
+            uses: take_value(arguments, USES_FLAG)?,
+            days: take_value(arguments, DAYS_FLAG)?,
+            yes,
+        })
+    }
+
+    fn none(&self) -> bool {
+        self.name.is_none() && self.group.is_none() && self.uses.is_none() && self.days.is_none() && !self.yes
+    }
+}
+
+/// A whole number within 1..=limit, or what is usual when not given.
+fn count(given: Option<String>, usual: u32, limit: u32) -> Option<u32> {
+    match given {
+        None => Some(usual),
+        Some(text) => text.parse::<u32>().ok().filter(|value| (1..=limit).contains(value)),
+    }
+}
+
+fn word<T: serde::de::DeserializeOwned>(text: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(text.to_ascii_lowercase())).ok()
 }
 
 enum Failure {
@@ -119,8 +185,15 @@ fn parse(mut arguments: Vec<String>) -> Option<Command> {
     if arguments.is_empty() {
         return None;
     }
-    let name = take_value(&mut arguments, NAME_FLAG)?;
+    let flags = Flags::take(&mut arguments)?;
+    if arguments.is_empty() {
+        return None;
+    }
     let verb = arguments.remove(0);
+    if verb != "join" && verb != "invite" && verb != "remove" && !flags.none() {
+        return None;
+    }
+    let name = flags.name.clone();
     let one = |arguments: Vec<String>| -> Option<Option<String>> {
         match arguments.len() {
             0 => Some(None),
@@ -145,6 +218,35 @@ fn parse(mut arguments: Vec<String>) -> Option<Command> {
             Some(word) if word == OFF => Some(Command::Autostart(Some(false))),
             Some(_) => None,
         },
+        "exits" if arguments.is_empty() => Some(Command::Exits),
+        "exit" if arguments.len() == 2 => {
+            let on = match arguments[1].as_str() {
+                ON => true,
+                OFF => false,
+                _ => return None,
+            };
+            Some(Command::SwitchExit { exit: arguments.remove(0), on })
+        }
+        "people" => one(arguments).map(Command::People),
+        "pause" | "resume" if !arguments.is_empty() => Some(Command::Pause { names: arguments, on: verb == "pause" }),
+        "remove" if !arguments.is_empty() && flags.yes && flags.name.is_none() && flags.group.is_none() => Some(Command::Remove(arguments)),
+        "invite" if arguments.is_empty() && flags.name.is_none() && !flags.yes => Some(Command::Invite {
+            group: flags.group,
+            uses: count(flags.uses, USUAL_USES, USES_LIMIT)?,
+            days: count(flags.days, USUAL_DAYS, DAYS_LIMIT)?,
+        }),
+        "mode" => match one(arguments)? {
+            None => Some(Command::Mode(None)),
+            Some(text) if text.eq_ignore_ascii_case("list") => Some(Command::Mode(Some(Mode::List))),
+            Some(text) if text.eq_ignore_ascii_case("foreign") => Some(Command::Mode(Some(Mode::Foreign))),
+            Some(_) => None,
+        },
+        "rules" if arguments.is_empty() => Some(Command::Rules),
+        "rule" if arguments.len() == 2 => {
+            let way = word(&arguments[1])?;
+            Some(Command::Rule { rule: arguments.remove(0), way })
+        }
+        "journal" if arguments.is_empty() => Some(Command::Journal),
         _ => None,
     }
 }
@@ -153,7 +255,10 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage: qalby join <link | vpn://key | file | -> [--name <device>] | up | down | status | net\n             \
          | location [auto | <exit>] | protect [auto | <level>] | route [smart | all]\n             \
-         | autostart [on | off] | forget   [--json]"
+         | autostart [on | off] | forget\n       \
+         qalby exits | exit <exit> on|off | people [<group>] | pause|resume <name>...\n             \
+         | remove <name>... --yes | invite [--group <group>] [--uses <n>] [--days <n>]\n             \
+         | mode [list | foreign] | rules | rule <rule> exit|direct|block|off | journal   [--json]"
     );
     ExitCode::from(USAGE_CODE)
 }
@@ -214,7 +319,105 @@ async fn run(command: Command, output: &Output) -> Result<(), Failure> {
             output.done(&say("Устройство вышло из сети", "The device left the network"));
             Ok(())
         }
+        Command::Exits => {
+            output.owner_exits(&device.network().await?);
+            Ok(())
+        }
+        Command::SwitchExit { exit, on } => {
+            let index = owner_exit(&exit, &device.network().await?.exits)?;
+            device.switch_exit(index, on).await?;
+            output.done(&if on {
+                say("Выход включён", "The exit is on")
+            } else {
+                say("Выход выключен", "The exit is off")
+            });
+            Ok(())
+        }
+        Command::People(group) => {
+            let group = match group {
+                Some(group) => Some(group_id(&group, &device.network().await?)?),
+                None => None,
+            };
+            output.people(&device.people(group.as_deref()).await?);
+            Ok(())
+        }
+        Command::Pause { names, on } => {
+            device.pause(&names, on).await?;
+            output.done(&if on { say("Приостановлено", "Paused") } else { say("Возобновлено", "Resumed") });
+            Ok(())
+        }
+        Command::Remove(names) => {
+            device.remove(&names).await?;
+            output.done(&say("Удалено", "Removed"));
+            Ok(())
+        }
+        Command::Invite { group, uses, days } => {
+            let group = match group {
+                Some(group) => Some(group_id(&group, &device.network().await?)?).filter(|id| id != NO_GROUP),
+                None => None,
+            };
+            let invitation = device.invite(&InvitationWish { group, uses, days }).await?;
+            output.invitation(&invitation);
+            Ok(())
+        }
+        Command::Mode(None) => {
+            output.mode(device.network().await?.mode);
+            Ok(())
+        }
+        Command::Mode(Some(mode)) => {
+            device.set_mode(mode).await?;
+            output.done(&say("Режим выбран", "Mode chosen"));
+            Ok(())
+        }
+        Command::Rules => {
+            output.rules(&device.network().await?);
+            Ok(())
+        }
+        Command::Rule { rule, way } => {
+            let network = device.network().await?;
+            let id = rule_id(&rule, &network)?;
+            device.route_rules(&[RuleChange { rule: id, route: Some(way), groups: None }], &network.rules_v).await?;
+            output.done(&say("Правило изменено", "Rule changed"));
+            Ok(())
+        }
+        Command::Journal => {
+            output.journal(&device.journal().await?);
+            Ok(())
+        }
     }
+}
+
+/// An exit of the owner's list named by its number or its name.
+fn owner_exit(wanted: &str, exits: &[OwnerExit]) -> Result<u32, Error> {
+    exits
+        .iter()
+        .find(|exit| wanted.parse::<u32>().is_ok_and(|index| index == exit.index) || exit.name.eq_ignore_ascii_case(wanted))
+        .map(|exit| exit.index)
+        .ok_or_else(|| Error::Refused(say("Такого выхода нет: ", "No such exit: ") + wanted))
+}
+
+/// A group named by its name or its id; "none" is the people in no group.
+fn group_id(wanted: &str, network: &Network) -> Result<String, Error> {
+    if wanted.eq_ignore_ascii_case(NO_GROUP) {
+        return Ok(NO_GROUP.to_owned());
+    }
+    network
+        .groups
+        .iter()
+        .filter_map(|group| group.id.as_ref().map(|id| (id, &group.name)))
+        .find(|(id, name)| id.as_str() == wanted || name.eq_ignore_ascii_case(wanted))
+        .map(|(id, _)| id.clone())
+        .ok_or_else(|| Error::Refused(say("Такой группы нет: ", "No such group: ") + wanted))
+}
+
+/// A rule named by its name or its id.
+fn rule_id(wanted: &str, network: &Network) -> Result<String, Error> {
+    network
+        .rules
+        .iter()
+        .find(|rule| rule.id == wanted || rule.name.eq_ignore_ascii_case(wanted))
+        .map(|rule| rule.id.clone())
+        .ok_or_else(|| Error::Refused(say("Такого правила нет: ", "No such rule: ") + wanted))
 }
 
 /// The tunnel's service may take up to a minute (it waits for the server).
@@ -426,6 +629,29 @@ mod tests {
         assert!(parse(words("join")).is_none());
         assert!(parse(words("join x --name")).is_none());
         assert!(parse(words("fly")).is_none());
+    }
+
+    #[test]
+    fn the_owners_arguments_make_commands() {
+        let words = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        assert!(matches!(parse(words("exits")), Some(Command::Exits)));
+        assert!(matches!(parse(words("exit 2 off")), Some(Command::SwitchExit { on: false, .. })));
+        assert!(parse(words("exit 2 maybe")).is_none());
+        assert!(matches!(parse(words("people Kids")), Some(Command::People(Some(_)))));
+        assert!(matches!(parse(words("resume a b")), Some(Command::Pause { on: false, names }) if names.len() == 2));
+        assert!(parse(words("remove a")).is_none(), "removing asks for --yes");
+        assert!(matches!(parse(words("remove a --yes")), Some(Command::Remove(_))));
+        assert!(matches!(
+            parse(words("invite --uses 3 --group Kids")),
+            Some(Command::Invite { uses: 3, days: USUAL_DAYS, group: Some(_) })
+        ));
+        assert!(parse(words("invite --uses 11")).is_none());
+        assert!(parse(words("invite --days 0")).is_none());
+        assert!(matches!(parse(words("mode foreign")), Some(Command::Mode(Some(Mode::Foreign)))));
+        assert!(matches!(parse(words("rule YouTube direct")), Some(Command::Rule { way: Way::Direct, .. })));
+        assert!(parse(words("rule YouTube sideways")).is_none());
+        assert!(parse(words("up --yes")).is_none());
+        assert!(parse(words("--yes")).is_none());
     }
 
     #[test]

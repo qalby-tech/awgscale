@@ -108,6 +108,9 @@ jobs:
         run: |
           cargo test -q -p awgscale-client
           cargo build -q -p awgscale-client --example status
+          cargo test -q -p awgscale-cli
+          cargo build -q --release -p awgscale-cli
+          cp target/release/qalby-client.exe target/qalby/
 
       - name: the installer
         working-directory: app
@@ -124,12 +127,15 @@ jobs:
           Start-Process $installer.FullName -ArgumentList "/S" -Wait
           $directory = "$env:ProgramFiles\awgscale"
           Get-ChildItem $directory | Select-Object Name | Out-String
-          if (-not (Test-Path "$directory\qalby.exe") -or -not (Test-Path "$directory\wintun.dll")) { throw "the service's files are not installed" }
+          if (-not (Test-Path "$directory\qalby.exe") -or -not (Test-Path "$directory\qalby-client.exe") -or -not (Test-Path "$directory\wintun.dll")) { throw "the service's files are not installed" }
           if ((Get-Service awgscale).Status -ne "Running") { throw "the service does not run after an install over an install" }
           $writable = (Get-Acl $directory).Access | Where-Object { $_.IdentityReference -match "Users" -and $_.FileSystemRights -match "Write|Modify|FullControl" }
           if ($writable) { throw "ordinary users may write where the service's files are" }
           $status = & "$directory\qalby.exe" status
           if ($status -notmatch '"state":"down"') { throw "the service does not answer: $status" }
+          # the network's commands go to qalby-client.exe beside it: nothing joined yet is a refusal, code 1
+          $net = & "$directory\qalby.exe" net 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 1 -or $net -notmatch "network") { throw "qalby net did not reach qalby-client ($LASTEXITCODE): $net" }
 
           # the app's own client (Rust), as a person with no administrator's rights
           $password = "Aw9-" + [guid]::NewGuid().ToString("N").Substring(0, 16)

@@ -14,6 +14,7 @@ install -D -m 0644 "$APP/shell/packaging/awgscale.service" "$ROOT/lib/systemd/sy
 install -D -m 0644 "$APP/shell/packaging/awgscale-connect.service" "$ROOT/lib/systemd/system/awgscale-connect.service"
 install -D -m 0755 "$APP/shell/packaging/postinst.sh" "$ROOT/DEBIAN/postinst"
 install -D -m 0755 "$APP/shell/packaging/prerm.sh" "$ROOT/DEBIAN/prerm"
+install -D -m 0755 "$APP/shell/packaging/postrm.sh" "$ROOT/DEBIAN/postrm"
 cat > "$ROOT/DEBIAN/control" <<CONTROL
 Package: awgscale-cli
 Version: $VERSION

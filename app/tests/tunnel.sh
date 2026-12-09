@@ -122,6 +122,18 @@ check "a country of one exit chooses it" "cli location fi && inside server grep 
 check "qalby protect chooses the protection" "cli protect pro && inside server grep -q 'filter taken pro' /shared/standin.log"
 check "qalby route chooses the route" "cli route all && inside server grep -q 'route all' /shared/standin.log"
 check "a level it does not know: the usage, code 2" "cli protect loud; [ \$? -eq 2 ]"
+# the owner's commands (the stand-in's device owns its network)
+check "qalby exits lists the exits with their shares" "[[ \$(cli exits) == *'exit2-nl'*'17%'* ]]"
+check "qalby exit off: its share goes to the largest, against the weights read" \
+    "cli exit exit2-nl off && inside server grep -q 'weights {\"1\": 67, \"2\": 0, \"4\": 33} base {\"1\": 3, \"2\": 1, \"4\": 2}' /shared/standin.log"
+check "qalby people lists them" "[[ \$(cli people) == *'mom_phone'* ]]"
+check "qalby pause pauses" "cli pause mom_phone && inside server grep -q 'pause mom_phone True' /shared/standin.log"
+check "qalby remove without --yes removes nobody: code 2" "cli remove dad_tv >/dev/null; [ \$? -eq 2 ] && ! inside server grep -q 'remove dad_tv' /shared/standin.log"
+check "qalby invite makes a link for a group named by its name" \
+    "[[ \$(cli invite --uses 2 --group kids) == https://vpn.example.org/i/* ]] && inside server grep -q 'invite 2 7 kid001' /shared/standin.log"
+check "qalby rule sends a rule by its name elsewhere" "cli rule youtube direct && inside server grep -q 'rule yt0001 direct 0123456789ab' /shared/standin.log"
+check "qalby mode chooses the mode" "cli mode foreign && inside server grep -q 'mode geo' /shared/standin.log"
+check "qalby journal shows the changes" "[[ \$(cli journal) == *'2025-11-24 16:01 UTC'*'Mode: everything foreign'* ]]"
 check "a command it does not know: the usage, code 2" "inside client /qalby/qalby fly >/dev/null 2>&1; [ \$? -eq 2 ]"
 check "the usage names the network's commands" "[[ \$(inside client /qalby/qalby --help 2>&1) == *'join <link'* ]]"
 check "qalby forget: the tunnel down, the network gone" "cli forget && ! inside client test -e $DATA/network.json && [[ \$(status) == *'\"state\":\"down\"'* ]]"

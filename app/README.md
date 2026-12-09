@@ -16,7 +16,7 @@ on a computer and its command line.
 | `shell/gen/android/` | The Android project `tauri android init` made (Tauri expects it here), with the app's own changes: minSdk 26, the release key from the environment, the `awgscale://join` intent filter, the page kept between the system bars. |
 | `tunnel-ios/` | The tunnel on iOS as the app sees it: a Tauri mobile plugin in Swift (`ios/Sources/TunnelPlugin.swift`) that installs the Network Extension as the device's VPN (NETunnelProviderManager), starts and stops it and says how it is (up only while the server answers: a handshake younger than 3 minutes); the core's `Tunnel` over it in Rust. Built into the app only for iOS. |
 | `ios/` | The rest of iOS: `tunnel/` — the Network Extension (Packet Tunnel Provider) on WireGuardKit of [amneziawg-apple](https://github.com/amnezia-vpn/amneziawg-apple) (MIT; its wg-quick parser copied with its notice, `LICENSE-amneziawg-apple`); `project.yml` — the Xcode project's template (Tauri's own, MIT, `LICENSE-tauri`), with `tunnel.yml` (the extension) and `signing.yml` (its signing) included on demand; `ci.sh` — the steps of the iOS workflow; `check.sh` — what Linux can check of it. |
-| `tests/` | `tunnel.sh` — the Linux tunnel end to end in sealed containers, the packaged app included; `tunnel-windows.ps1` — the same on a Windows runner; `screens.sh` — pictures of the screens against `standin.py`, the app driven through its web view's WebDriver by the buttons' texts (`screens.py`), in English and, against an older server's exits, in Russian. |
+| `tests/` | `tunnel.sh` — the Linux tunnel end to end in sealed containers, the packaged app included; `tunnel-windows.ps1` — the same on a Windows runner; `deb.sh` — the headless package installed, upgraded and removed under a real systemd (`systemd/`); `screens.sh` — pictures of the screens against `standin.py`, the app driven through its web view's WebDriver by the buttons' texts (`screens.py`), in English and, against an older server's exits, in Russian. |
 
 ## Building and checking
 
@@ -27,6 +27,7 @@ app/build.sh            qalby, qalby-client, then the app and its .deb (in a con
 app/build.sh cli        no window: qalby, qalby-client and the units in awgscale-cli_<version>_amd64.deb: target/release/bundle/cli/
 app/qalby/build.sh      qalby and testserver for Linux, vet and tests; Windows must still compile
 app/tests/tunnel.sh     the Linux tunnel, sealed off (run app/build.sh first)
+app/tests/deb.sh        the headless package installed on a machine with systemd (builds it when missing)
 app/tests/screens.sh    the screens' pictures: target/screens/
 app/build-android.sh    libawgscale.so (NDK) and the APK for arm64-v8a and x86_64 (in app/docker/android): target/android/awgscale-android.apk
 app/build-android.sh test-panel   the APK app/tests/android.sh joins with (it trusts the test's stand-in panel; never shipped): another app, tech.qalby.awgscale.testpanel, signed by a key made for that one build
