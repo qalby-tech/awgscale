@@ -77,10 +77,23 @@ run(async () => {
   // the exits as servers: actions of a row, and a new exit
   await page.click('#srvBody button[aria-label="Действия с выходом exit1-nl"]'); await sleep(250);
   let em = await menu(page); await page.keyboard.press("Escape"); await sleep(150);
-  ok(em.join() === "Переименовать,Страна,Роль,Обновить,Обновить и перезагрузить,Удалить", "an exit made by the panel offers rename, its country, its role, update, update with a reboot, remove: " + em.join());
+  ok(em.join() === "Переименовать,Страна,Выключить,Роль,Обновить,Обновить и перезагрузить,Удалить", "an exit made by the panel offers rename, its country, switching off, its role, update, update with a reboot, remove: " + em.join());
   await page.click('#srvBody button[aria-label="Действия с выходом exit2-nl"]'); await sleep(250);
   em = await menu(page); await page.keyboard.press("Escape"); await sleep(150);
-  ok(em.join() === "Переименовать,Страна,Удалить", "an exit set up by hand offers no update (the panel does not log into it), but its country: " + em.join());
+  ok(em.join() === "Переименовать,Страна,Выключить,Удалить", "an exit set up by hand offers no update (the panel does not log into it), but its country and switching off: " + em.join());
+  // «Выключить» (confirmed): its share goes to the largest; «Включить» takes 5% back from it
+  await page.click('#srvBody button[aria-label="Действия с выходом exit2-nl"]'); await sleep(250); await pick(page, "Выключить");
+  const sawOff = await wait(page, () => /выкл\./.test(document.querySelectorAll("#srvBody tr")[2].textContent), 8000);
+  ws = await sent("/api/exits/weights", "POST");
+  ok(sawOff && J(ws[ws.length - 1].body) === J({ weights: { 1: 100, 3: 0 }, base: { 1: 67, 3: 33 } }) && (await toasts(page)).includes("Выход выключен"),
+    "«Выключить» moves the exit's share to the other one, the row shows «выкл.»: " + J(ws[ws.length - 1].body));
+  await page.click('#srvBody button[aria-label="Действия с выходом exit2-nl"]'); await sleep(250);
+  em = await menu(page);
+  ok(em.includes("Включить") && !em.includes("Выключить"), "an exit switched off offers «Включить»: " + em.join());
+  await pick(page, "Включить");
+  const sawOn = await wait(page, () => /5%/.test(document.querySelectorAll("#srvBody tr")[2].textContent), 8000);
+  ws = await sent("/api/exits/weights", "POST");
+  ok(sawOn && J(ws[ws.length - 1].body) === J({ weights: { 1: 95, 3: 5 }, base: { 1: 100, 3: 0 } }), "«Включить» takes 5% back from the largest: " + J(ws[ws.length - 1].body));
   // the country of an exit: shown beside its name, changed like the name (a question with the code in it)
   ok(await page.$eval('#srvBody [data-k="c:1"]', e => e.title === "Нидерланды") && !(await page.$('#srvBody [data-k="c:3"]')), "the country's name is on hover; an exit whose country is unknown shows none");
   // the question is answered by the page's own prompt, replaced here (the page's other questions are accepted by the harness)

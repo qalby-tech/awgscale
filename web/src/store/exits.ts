@@ -20,7 +20,7 @@ import {
 import type { MenuItem } from "@/ui/menu";
 import { fail, toast } from "@/ui/toast";
 
-import { isLocked, Lock, navigate, refreshState, withLock } from "./core";
+import { exitsOf, isLocked, Lock, navigate, refreshState, useCore, withLock } from "./core";
 
 interface ExitsState {
   registry: ExitsRegistry | null;
@@ -145,15 +145,54 @@ export const sharesAddUp = (texts: string[]): boolean =>
  * New shares of the exits, in percent, for `base` (the exits as the page showed them: the server refuses a change made
  * on older numbers). → whether they were saved; a refusal is shown.
  */
-export async function saveShares(base: Exit[], percents: number[]): Promise<boolean> {
+export async function saveShares(base: Exit[], percents: number[], okText = "Доли сохранены"): Promise<boolean> {
   const weights = Object.fromEntries(base.map((exit, index) => [exit.index, percents[index]]));
   const shown = Object.fromEntries(base.map(exit => [exit.index, exit.weight ?? 0]));
   try {
-    return await exitCall("/api/exits/weights", { weights, base: shown }, "Доли сохранены");
+    return await exitCall("/api/exits/weights", { weights, base: shown }, okText);
   } catch (error) {
     fail(error);
     return false;
   }
+}
+
+/** What an exit switched back on takes from the largest share, in percent (the app takes the same step). */
+export const SHARE_STEP = 5;
+
+/**
+ * An exit switched off or back on, the sum kept at 100: off, its share goes to the exit with the largest share; back
+ * on, it takes one step from that exit. Unchanged when no other exit could give or take.
+ */
+export function toggledOff(shares: number[], index: number): number[] {
+  const others = shares.map((share, position) => (position === index ? -1 : share));
+  const largest = others.indexOf(Math.max(...others));
+  if (largest < 0 || others[largest] <= 0) return shares;
+  const next = shares.slice();
+  if (shares[index] > 0) {
+    next[largest] += shares[index];
+    next[index] = 0;
+    return next;
+  }
+  const taken = Math.min(SHARE_STEP, shares[largest]);
+  next[largest] -= taken;
+  next[index] = taken;
+  return next;
+}
+
+/** An exit taken out of the rotation (its users go to the others) or put back. */
+export async function switchExit(exit: Exit): Promise<void> {
+  const exits = exitsOf(useCore.getState().state);
+  const position = exits.findIndex(other => other.index === exit.index);
+  if (position < 0) return;
+  const shares = sharesOf(exits);
+  const off = shares[position] > 0;
+  const next = toggledOff(shares, position);
+  if (next === shares) {
+    toast("Другого включённого выхода нет");
+    return;
+  }
+  if (off && !confirm("Выключить выход «" + exit.name + "»? Его пользователи перейдут на другие выходы.")) return;
+  await saveShares(exits, next, off ? "Выход выключен" : "Выход включён");
 }
 
 /** One change of the exits; throws what the server refused. False when another change is still running. */
@@ -243,6 +282,9 @@ export function exitItems(exit: Exit): MenuItem[] {
   return [
     { label: "Переименовать", run: () => renameExit(exit) },
     { label: "Страна", run: () => void setExitCountry(exit) },
+    ...(exitsOf(useCore.getState().state).length > 1
+      ? [{ label: (exit.weight ?? 0) > 0 ? "Выключить" : "Включить", run: () => void switchExit(exit) }]
+      : []),
     ...(managed
       ? [
           { label: "Роль", run: () => showRole(exit.index) },
