@@ -5,9 +5,10 @@ layout in [architecture.md](architecture.md). Server addresses and names stay ou
 
 ## Live today
 
-* **Cascade.** One entry in the home country, three exits abroad: two are edges (an exit and an entry for
-  people abroad), one is an exit only. Every exit runs its node agent in apply mode (stage 1 of
-  multi-entry).
+* **Cascade.** One entry in the home country, two edges abroad (an exit and an entry for people
+  abroad). The third exit, the exit-only server, is out of the rotation since 12-11 — its server
+  stopped answering on 12-10 and the question of giving it up is open. Every exit runs its node agent
+  in apply mode (stage 1 of multi-entry).
 * **One config for everyone** (stage 2b). The users' one name is answered by geo DNS on three
   responders (the entry and the two edges). An asker in the home country gets the entry, anyone else
   gets the edges. The entry's own /24 counts as home. The Cloudflare Worker edge-watch is gone; the
@@ -34,10 +35,12 @@ layout in [architecture.md](architecture.md). Server addresses and names stay ou
 | 12-08 | `qalby-client` (`app/cli`): join, up, down, status, net, location, protect, route, autostart, forget, `--json` |
 | 12-08 | The tunnel answers inbound connections around itself: SSH survives a full tunnel, kill switch too |
 | 12-08 | `awgscale-cli` .deb without a window (`app/build.sh cli`), `awgscale-connect.service` for autostart |
-| 12-09 | Panel: «Выключить / Включить» in an exit's menu takes it out of the rotation (not deployed) |
+| 12-09 | Panel: «Выключить / Включить» in an exit's menu takes it out of the rotation |
 | 12-09 | `qalby` owner commands: exits, exit on/off, people, pause, resume, remove --yes, invite, mode, rules, rule, journal |
 | 12-09 | `qalby-client.exe` in the Windows installer; data directory per platform (%APPDATA% on Windows) |
 | 12-09 | `app/tests/deb.sh`: the headless .deb under real systemd (14 checks); upgrade keeps autostart, removal leaves systemd clean |
+| 12-11 | Panel with «Выключить / Включить» deployed (only the panel container switched; the server's code had not changed since 12-05) |
+| 12-11 | The exit-only server taken out of the rotation (weights 67/0/33, its share to the largest exit): its server stopped answering on 12-10 03:14 MSK — tunnel, SSH and the node agent all silent; the self-test checked to not depend on it |
 
 Tests at the last commit: app tunnel 55/55, app deb 14/14, app core 70, app UI 58, panel browser
 130/130.
@@ -53,10 +56,9 @@ Tests at the last commit: app tunnel 55/55, app deb 14/14, app core 70, app UI 5
 
 ### Waiting for the owner's yes
 
-* Deploy the panel with «Выключить / Включить» (mockup shown).
-* Take the exit-only server out of the rotation (the button, or `qalby exit <name> off`), then decide
-  whether to give it up. It still holds an old standalone AmneziaWG container (4 peers, no handshakes
-  in a day): check that the self-test does not depend on it before the server goes.
+* The exit-only server is out of the rotation (taken off 12-11, reversible). Ask the hoster what
+  happened to it (it stopped answering on 12-10), then decide: give it up or keep it as a cold spare.
+  It still holds an old standalone AmneziaWG container; the self-test does not depend on it.
 
 ### SDK and apps
 
