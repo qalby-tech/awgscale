@@ -41,6 +41,7 @@ layout in [architecture.md](architecture.md). Server addresses and names stay ou
 | 12-09 | `app/tests/deb.sh`: the headless .deb under real systemd (14 checks); upgrade keeps autostart, removal leaves systemd clean |
 | 12-11 | Panel with «Выключить / Включить» deployed (only the panel container switched; the server's code had not changed since 12-05) |
 | 12-11 | The exit-only server removed from the cascade entirely: its server stopped answering on 12-10 03:14 MSK and the owner stopped paying for it; its share went to the edges (now 67/33), the self-test checked to not depend on it |
+| 12-11 | Agent: the exit-line regex reads the edge role, so edge exits now count in the working-check, the shares view and group pinning (they were invisible to all three before) |
 
 Tests at the last commit: app tunnel 55/55, app deb 14/14, app core 70, app UI 58, panel browser
 130/130.
