@@ -14,7 +14,8 @@ EXIT_LINE_RE = re.compile(
     :(?P<iface>[^:"]+)    # the link's interface (older files: the server's address)
     :(?P<tip>[^:"]+)      # 10.77.3.2
     :(?P<name>[^:"]*)     # exit2-nl
-    :?(?P<weight>\d*)"    # 1 — may be left out
+    :?(?P<weight>\d*)       # 1 — may be left out
+    (?::(?P<role>[^:"]*))?"   # :edge — an edge exit, may be left out
     """,
     re.VERBOSE,
 )

@@ -30,7 +30,7 @@ from awgscale.agent.clients.exits import Registry
 from awgscale.agent.commands import ExitAdd, InviteAdd, InviteRedeem, InviteRemove, ModeSet, Probe, RouteMode
 from awgscale.agent.errors import Refused
 from awgscale.agent.exits.service import ExitServers
-from awgscale.agent.exits.working import CompiledExits
+from awgscale.agent.exits.working import CompiledExits, StateFiles
 from awgscale.agent.invites.service import InvitesService
 from awgscale.agent.invites.store import unexpired
 from awgscale.agent.ports import Outcome
@@ -2067,6 +2067,20 @@ def t_missing_files():
     ok(unexpired({"not": "a list"}, datetime.now(UTC)) == [] and unexpired(None, datetime.now(UTC)) == [], "приглашения в хранилище не списком — их нет")
 
 
+def t_working_exits():
+    print("\n— строки выходов с ролью edge: их видят и доли, и проверка «выходы работают»")
+    run = place("working-run")
+    run.mkdir(exist_ok=True)
+    (run / "exit1.state").write_text("up", encoding="utf-8")
+    (run / "exit4.state").write_text("up", encoding="utf-8")
+    conf = place("working-cascade.conf")
+    conf.write_text('"1:awgk1:10.77.1.2:exit1-nl:67:edge" "4:awgk4:10.77.4.2:exit3-de:33:edge"', encoding="utf-8")
+    weights = CompiledExits(conf).weights()
+    ok(weights == {1: 67, 4: 33}, "доли edge-выходов видны в файле: 67 и 33", weights)
+    up = StateFiles(run, conf).up()
+    ok(up == {1, 4}, "оба edge-выхода наверху — проверку «остальные выходы работают» они видят", up)
+
+
 # ── the users' groups ───────────────────────────────────────────────────────
 def t_regrouping():
     print("\n— группы пользователей: приглашения и списки детского режима")
@@ -2340,6 +2354,7 @@ def main():
     t_group_tags()
     t_sites()
     t_missing_files()
+    t_working_exits()
     t_regrouping()
     t_pauses_and_pins()
     t_seen()
