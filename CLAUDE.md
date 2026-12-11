@@ -9,6 +9,25 @@ The panel page is a Next.js application in `web/` (TypeScript, static export).
 (`awgscale.panel`) hands those files out next to its `/api`. The browser tests
 (`tests/*.test.js`) run against that build and a stand-in server (`tests/stub.py`).
 
+## Start here
+
+Read in this order: `docs/status.md` (what is live, what was done lately, what is planned — keep it
+up to date when work lands), `docs/architecture.md` (today's layout), `docs/multi-entry.md` (where the
+servers are going), `app/README.md` and `app/core/README.md` (the apps, the SDK, `qalby`). Work happens
+on the branch `app-client`.
+
+Reaching the live system (the operator's machine only; addresses are in the gitignored `ssh_config`):
+
+* `ssh -F ssh_config entry|exit1|exit2`; the other exits are reached from the entry with the key in
+  `/opt/vpn-stack/exits-key` (their addresses: the agent's `exits-get`).
+* The agent, read or change anything the panel can: `docker exec -i vpn-panel python -` on the entry with
+  `asyncio.run(AgentClient(get_settings().agent_socket).call("<command>", ...))`
+  (`awgscale.panel.agent`, `awgscale.panel.settings`; a payload goes through `awgscale.panel.arguments.packed`).
+  Commands: `src/awgscale/agent/commands.py`.
+* Load and traffic: Prometheus in `vpn-prometheus` (`vpn_server_load1`, `vpn_user_bytes_total`).
+* Never restart `cascade-apply.service`. A deploy, a firewall change or a DNS delegation needs the
+  owner's yes first. Never print keys, users' configs or `vpn://` links.
+
 ## Layout
 
 * `src/awgscale/<name>/` — one package per container, run as `python -m awgscale.<name>`: `panel`, `agent`, `bot`, `dnsgate` (the container `smartdns`), `users`, `watch`, `tunnel` (also the container `links`), `resolver`, `exits`. `core/` and `service/` are what they share. What the exits service runs on an exit server (`exits/remote/`, with `exit-firewall.sh` and the stats service) and its `askpass.sh` live inside its package.
