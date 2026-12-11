@@ -17,6 +17,7 @@ class PanelSettings(BaseSettings):
     port: int = Field(default=8787, ge=1, le=65535, description="Port of the page and its API")
     agent_socket: Path = Field(default=Path("/run/vpn-panel/agent.sock"), description="Unix socket of the agent: the only thing the server asks")
     password_file: Path = Field(default=Path("/data/.password"), description="File with the admin's password; made on the first start")
+    doh_key_file: Path = Field(default=Path("/data/.doh-key"), description="File with the API key the landing app presents for DoH issuance; made on the first start")
     behind_tls_proxy: bool = Field(default=False, description="TLS is ended by a proxy in front (Traefik): cookies are Secure, HSTS is sent")
     tls_cert: Path | None = Field(default=None, description="Certificate, when the server ends TLS itself")
     tls_key: Path | None = Field(default=None, description="Key of that certificate")

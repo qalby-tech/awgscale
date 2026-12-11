@@ -42,6 +42,7 @@ services:
       PANEL_PORT: "8787"
       PANEL_AGENT_SOCKET: /run/vpn-panel/agent.sock
       PANEL_PASSWORD_FILE: /data/.password
+      PANEL_DOH_KEY_FILE: /data/.doh-key
       PANEL_BEHIND_TLS_PROXY: "1"
       PANEL_DOMAIN: "${DOMAIN:?set in /opt/vpn-stack/.env}"    # for the invitation links the owner's app makes
       # scraped by Prometheus inside the compose network; deliberately not in `ports`

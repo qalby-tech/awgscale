@@ -1,6 +1,7 @@
 """What the routes ask for: the parts of the server, who is asking, and a body that fits its model."""
 from __future__ import annotations
 
+import hmac
 import json
 from datetime import datetime
 from http import HTTPStatus
@@ -14,7 +15,7 @@ from awgscale.core.clock import utc_now
 
 from .agent import AgentAnswer, AgentClient
 from .budget import InviteBudget
-from .factory import get_agent, get_invite_budget, get_login_attempts, get_password, get_prometheus, get_sessions, get_state, get_web_files
+from .factory import get_agent, get_doh_key, get_invite_budget, get_login_attempts, get_password, get_prometheus, get_sessions, get_state, get_web_files
 from .prometheus import Prometheus
 from .sessions import LoginAttempts, Sessions
 from .settings import PanelSettings, get_settings
@@ -71,6 +72,18 @@ def require_change(_: Annotated[None, Depends(require_session)], x_panel: Annota
 
 LOGGED_IN = [Depends(require_session)]
 MAY_CHANGE = [Depends(require_change)]
+
+DohKey = Annotated[str, Depends(get_doh_key)]
+
+
+def require_doh_key(doh_key: DohKey, authorization: Annotated[str, Header()] = "") -> None:
+    """The landing app proves its API key as a bearer token; a missing or wrong one is refused."""
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip() or not hmac.compare_digest(token.strip(), doh_key):
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, "нужен API-ключ")
+
+
+DOH_AUTHED = [Depends(require_doh_key)]
 
 RequestT = TypeVar("RequestT", bound=BaseModel)
 

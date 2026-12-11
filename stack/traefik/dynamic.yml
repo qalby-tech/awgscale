@@ -48,6 +48,16 @@ http:
       service: smartdns
       tls:
         certResolver: le
+    # DoH issuance for the owner's landing app: external, so open to the world,
+    # but every request carries the API key the panel checks; rate-limited here.
+    doh-api:
+      entryPoints: [panel]
+      rule: "Host(`__DOMAIN__`) && PathPrefix(`/api/doh/`)"
+      priority: 92
+      service: panel
+      middlewares: [doh-rate, security]
+      tls:
+        certResolver: le
   middlewares:
     # Port 443 is open to the world (the DNS service decides for itself who it
     # answers); this keeps the panel for the admin addresses only.
@@ -68,6 +78,11 @@ http:
         average: 20
         period: 1m
         burst: 20
+    doh-rate:
+      rateLimit:
+        average: 30
+        period: 1m
+        burst: 30
     security:
       headers:
         stsSeconds: 15552000

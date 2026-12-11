@@ -322,6 +322,15 @@ class DeviceRequest(BaseModel):
     name: Name = Field(description="Name of the new device")
 
 
+class DohIssued(BaseModel):
+    """An issued DoH code, and the address a device uses it at."""
+
+    ok: bool = Field(default=True, description="Always true: a refusal has another shape")
+    name: str = Field(description="The device the code is for")
+    token: str = Field(description="The code in the DNS address")
+    doh_url: str = Field(description="The full DoH address to give the device")
+
+
 # ── exits ────────────────────────────────────────────────────────────────────
 
 class AddExitRequest(BaseModel):

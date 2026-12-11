@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from .agent import AgentClient
 from .budget import InviteBudget
-from .password import read_password
+from .password import DOH_KEY_BYTES, read_password, read_secret
 from .prometheus import Prometheus
 from .sessions import LoginAttempts, Sessions
 from .settings import get_settings
@@ -53,3 +53,9 @@ def get_web_files() -> WebFiles:
 def get_password() -> str:
     """The admin's password; the file is made on the first start."""
     return read_password(get_settings().password_file)
+
+
+@lru_cache
+def get_doh_key() -> str:
+    """The API key the landing app presents for DoH issuance; the file is made on the first start."""
+    return read_secret(get_settings().doh_key_file, DOH_KEY_BYTES)
