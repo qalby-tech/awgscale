@@ -79,7 +79,7 @@ MENU = [
     MenuCommand(command=Command.PAID, description="Засчитать оплату: /paid заказ транзакция"),
 ]
 # what everyone else sees: the shop
-SHOP_MENU = [MenuCommand(command=Command.START, description="Smart DNS")]
+SHOP_MENU = [MenuCommand(command=Command.START, description="Тут и там")]
 # /paid order transaction:   /paid k3x9q2w8 0x5c50…2060
 PAID_RE = re.compile(
     r"""

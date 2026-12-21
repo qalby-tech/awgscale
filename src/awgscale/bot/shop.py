@@ -36,21 +36,21 @@ CUSTOMER_PREFIX = "tg:"
 SOURCE_SHOP = "api"                 # the codes the shop makes are the API's (awgscale.agent.dns.models.DeviceSource.API)
 SHOWN_DECIMALS = 4                  # the unique part of an amount is in steps of 0.0001
 MINUTE = 60.0
-PROFILE_NAME = "smart-dns.mobileconfig"
+PROFILE_NAME = "tut-i-tam.mobileconfig"
 PROFILE_TYPE = "com.apple.dnsSettings.managed"
 WHEN_FORMAT = "%d.%m.%Y %H:%M"
 DAY_FORMAT = "%d.%m.%Y"
 FAILED = "Не получилось. Попробуйте позже."
 # what Telegram shows of the bot before /start: in the chat (up to 512) and on its profile and in shares (up to 120)
 DESCRIPTION = (
-    "Smart DNS: ChatGPT, Claude, Gemini, Copilot и Midjourney без VPN.\n\n"
+    "Тут и там: банк — тут, ChatGPT — там. Одновременно, без VPN.\n\n"
+    "• ChatGPT, Gemini, Claude, Notion, Amazon и другие сервисы, ушедшие из России\n"
     "• Банки, Госуслуги и маркетплейсы работают как обычно\n"
-    "• Через нас идут только эти сервисы, остальное — напрямую, на полной скорости\n"
     "• iPhone и Mac — без приложений, Android, браузеры и роутеры — за минуту\n"
     "• Оплата в USDT, ссылка приходит сама\n\n"
     "Нажмите «Старт»."
 )
-SHORT_DESCRIPTION = "ChatGPT, Claude, Gemini без VPN. Банки и Госуслуги работают как обычно. Оплата в USDT."
+SHORT_DESCRIPTION = "Банк — тут, ChatGPT — там. Одновременно, без VPN. От 3 USDT в месяц."
 
 
 class Action(StrEnum):
@@ -97,12 +97,12 @@ TOPICS = {
     ),
     Topic.QUESTIONS: (
         "<b>Вопросы</b>\n"
-        "<b>Это VPN?</b> Нет. Меняется только DNS: сервисы, которые не пускают из России, открываются, остальное идёт напрямую — "
-        "банки, Госуслуги и маркетплейсы работают как обычно и на полной скорости.\n"
-        "<b>Что откроется?</b> ChatGPT, Claude, Gemini, Copilot, Midjourney, Perplexity, Cursor и другие ИИ-сервисы.\n"
-        "<b>А YouTube, Instagram?</b> Нет: их блокирует провайдер, и DNS тут не поможет. Для них нужен VPN.\n"
+        "<b>Это VPN?</b> Нет. Через нас идут только сервисы из списка. Остальной интернет — напрямую, на вашей скорости.\n"
+        "<b>Что откроется?</b> ИИ: ChatGPT, Gemini, Claude, Copilot, Midjourney, Cursor. Работа: Notion, Canva, Docker, JetBrains. "
+        "Загрузки Microsoft и NVIDIA. Магазины: Amazon, eBay, IKEA.\n"
+        "<b>А YouTube и Instagram?</b> Нет. Ресурсы, ограниченные в России по закону, мы не открываем.\n"
         "<b>Сколько устройств?</b> Одна ссылка — одно устройство или один роутер (тогда весь дом). Для второго купите ещё одну.\n"
-        "<b>Срок закончился?</b> Интернет работает, ИИ-сервисы — нет. «Мои ссылки» → Продлить — ссылка та же.\n"
+        "<b>Срок закончился?</b> Интернет работает, сервисы из списка — нет. «Мои ссылки» → Продлить — ссылка останется прежней.\n"
         "<b>Не работает?</b> Напишите сюда — ответим."
     ),
 }
@@ -145,7 +145,7 @@ def ios_profile(name: str, url: str) -> bytes:
     """A configuration profile that sets the device's DNS to this DoH address (iPhone, iPad, Mac)."""
     payload = {
         "DNSSettings": {"DNSProtocol": "HTTPS", "ServerURL": url},
-        "PayloadDisplayName": "Smart DNS",
+        "PayloadDisplayName": "Тут и там",
         "PayloadIdentifier": f"smartdns.{name}.dns",
         "PayloadType": PROFILE_TYPE,
         "PayloadUUID": str(uuid.uuid5(uuid.NAMESPACE_URL, url + "#dns")).upper(),
@@ -153,7 +153,7 @@ def ios_profile(name: str, url: str) -> bytes:
     }
     profile = {
         "PayloadContent": [payload],
-        "PayloadDisplayName": "Smart DNS",
+        "PayloadDisplayName": "Тут и там",
         "PayloadIdentifier": f"smartdns.{name}",
         "PayloadRemovalDisallowed": False,
         "PayloadType": "Configuration",
@@ -257,9 +257,9 @@ class Shop:
         cheapest = min(self.__settings.shop_plans, key=lambda plan: plan.price)
         await self.__send(
             chat,
-            "<b>Smart DNS</b>\n"
-            "ChatGPT, Claude, Gemini и другие ИИ — без VPN.\n"
-            "Банки и Госуслуги работают как обычно, остальной интернет — напрямую.\n"
+            "<b>Тут и там</b>\n"
+            "Банк — тут. ChatGPT — там. Одновременно, без VPN.\n"
+            "Gemini, Claude, Notion и Amazon открываются, Госуслуги и маркетплейсы работают как обычно.\n"
             "Телефон, компьютер или сразу весь дом через роутер.\n\n"
             f"От {format(cheapest.price.normalize(), 'f')} USDT в месяц.",
             self.__menu_keyboard(),
@@ -355,7 +355,7 @@ class Shop:
         url = self.__url(str(link["token"]))
         if device in PROFILE_DEVICES:
             try:
-                await self.__telegram.send_document(chat, Attachment(name=PROFILE_NAME, content=ios_profile(name, url)), "Профиль Smart DNS")
+                await self.__telegram.send_document(chat, Attachment(name=PROFILE_NAME, content=ios_profile(name, url)), "Профиль «Тут и там»")
             except TelegramError as e:
                 log.warning("cannot send a profile: %s", e)
         await self.__send(chat, setup_text(device, url))

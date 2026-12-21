@@ -977,10 +977,10 @@ def t_shop():
     bot = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}", shop_updates_per_minute=1000)
     AG.asked.clear()
     sent = bot.say("/start", sender=STRANGER, chat=STRANGER)
-    ok(len(sent) == 1 and sent[0]["chat_id"] == STRANGER and sent[0]["text"].startswith("<b>Smart DNS</b>\nChatGPT") and sent[0]["text"].endswith("От 3 USDT в месяц.")
+    ok(len(sent) == 1 and sent[0]["chat_id"] == STRANGER and sent[0]["text"].startswith("<b>Тут и там</b>\nБанк — тут") and sent[0]["text"].endswith("От 3 USDT в месяц.")
        and [b["text"] for row in sent[0]["reply_markup"]["inline_keyboard"] for b in row] == ["Купить", "Мои ссылки", "Инструкция", "Вопросы"], "покупатель: /start — что это, цена от, меню", sent)
     sent = bot.say("/status", sender=STRANGER, chat=STRANGER)
-    ok(sent[0]["text"].startswith("<b>Smart DNS</b>") and AG.asked == [], "команды админа покупателю не отвечают: только меню магазина, агент не спрошен")
+    ok(sent[0]["text"].startswith("<b>Тут и там</b>") and AG.asked == [], "команды админа покупателю не отвечают: только меню магазина, агент не спрошен")
     sent = bot.press("s:h", sender=STRANGER, chat=STRANGER)
     topics = [b["callback_data"] for row in sent[-1]["reply_markup"]["inline_keyboard"] for b in row]
     ok(sent[-1]["text"] == "<b>Инструкция</b>" and topics == ["s:h:ios", "s:h:mac", "s:h:android", "s:h:pc", "s:h:router", "s:h:pay", "s:h:faq", "s:m"], "инструкция: по устройствам и роутеру, оплата, вопросы", topics)
