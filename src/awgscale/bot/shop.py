@@ -24,6 +24,7 @@ from .chain import Chain, ChainError, Transfer
 from .format import escaped
 from .models import CallbackQuery, Message
 from .settings import BotSettings, Plan
+from .setup import DEVICE_BUTTONS, PROFILE_DEVICES, Device, setup_text
 from .telegram import Admin, Attachment, Button, Keyboard, Telegram, TelegramError
 
 log = logging.getLogger("awgscale.bot")
@@ -45,7 +46,7 @@ DESCRIPTION = (
     "Smart DNS: ChatGPT, Claude, Gemini, Copilot и Midjourney без VPN.\n\n"
     "• Банки, Госуслуги и маркетплейсы работают как обычно\n"
     "• Через нас идут только эти сервисы, остальное — напрямую, на полной скорости\n"
-    "• iPhone и Mac — без приложений, Android и браузеры — за минуту\n"
+    "• iPhone и Mac — без приложений, Android, браузеры и роутеры — за минуту\n"
     "• Оплата в USDT, ссылка приходит сама\n\n"
     "Нажмите «Старт»."
 )
@@ -53,6 +54,8 @@ SHORT_DESCRIPTION = "ChatGPT, Claude, Gemini без VPN. Банки и Госу�
 
 
 class Action(StrEnum):
+    SETUP = "n"
+    DEVICE = "d"
     MENU = "m"
     BUY = "b"
     PLAN = "p"
@@ -76,50 +79,12 @@ class LinkState(StrEnum):
 
 
 class Topic(StrEnum):
-    IPHONE = "ios"
-    MAC = "mac"
-    ANDROID = "android"
-    COMPUTER = "pc"
     PAY = "pay"
     QUESTIONS = "faq"
 
 
-TOPIC_BUTTONS = {
-    Topic.IPHONE: "iPhone, iPad",
-    Topic.MAC: "Mac",
-    Topic.ANDROID: "Android",
-    Topic.COMPUTER: "Компьютер",
-    Topic.PAY: "Как оплатить",
-    Topic.QUESTIONS: "Вопросы",
-}
+TOPIC_BUTTONS = {**{device.value: text for device, text in DEVICE_BUTTONS.items()}, Topic.PAY.value: "Как оплатить", Topic.QUESTIONS.value: "Вопросы"}
 TOPICS = {
-    Topic.IPHONE: (
-        "<b>iPhone, iPad</b>\n"
-        "1. «Мои ссылки» → «iOS»: бот пришлёт файл профиля.\n"
-        "2. Откройте файл → «Сохранить в Файлы» → откройте его в «Файлах».\n"
-        "3. Настройки → «Профиль загружен» → Установить.\n"
-        "4. Если не заработало: Настройки → Основные → VPN и управление устройством → DNS → Smart DNS.\n\n"
-        "Удалить: Настройки → Основные → VPN и управление устройством → профиль → Удалить."
-    ),
-    Topic.MAC: (
-        "<b>Mac</b>\n"
-        "1. «Мои ссылки» → «iOS»: тот же профиль подходит для Mac.\n"
-        "2. Откройте файл.\n"
-        "3. Системные настройки → Конфиденциальность и безопасность → Профили → Smart DNS → Установить."
-    ),
-    Topic.ANDROID: (
-        "<b>Android</b>\n"
-        "Встроенный «Частный DNS» ссылку не принимает — нужно приложение.\n\n"
-        "<b>Для всего телефона</b>: приложение Intra или Rethink → свой DNS-сервер (DoH) → вставьте ссылку → Включить.\n"
-        "<b>Только Chrome</b>: Настройки → Конфиденциальность и безопасность → Безопасный DNS → Выбрать поставщика → вставьте ссылку."
-    ),
-    Topic.COMPUTER: (
-        "<b>Компьютер</b> — в браузере\n"
-        "<b>Chrome, Edge</b>: Настройки → Конфиденциальность и безопасность → Безопасность → Использовать безопасный DNS → "
-        "Выбрать поставщика → Другой → вставьте ссылку.\n"
-        "<b>Firefox</b>: Настройки → Приватность и защита → DNS через HTTPS → Максимальная защита → Свой → вставьте ссылку.\n"
-        "<b>Mac</b>: профиль, как на iPhone — для всех программ."
-    ),
     Topic.PAY: (
         "<b>Как оплатить</b>\n"
         "1. Купите USDT на бирже или через P2P.\n"
@@ -136,7 +101,7 @@ TOPICS = {
         "банки, Госуслуги и маркетплейсы работают как обычно и на полной скорости.\n"
         "<b>Что откроется?</b> ChatGPT, Claude, Gemini, Copilot, Midjourney, Perplexity, Cursor и другие ИИ-сервисы.\n"
         "<b>А YouTube, Instagram?</b> Нет: их блокирует провайдер, и DNS тут не поможет. Для них нужен VPN.\n"
-        "<b>Сколько устройств?</b> Одна ссылка — одно устройство. Для второго купите ещё одну.\n"
+        "<b>Сколько устройств?</b> Одна ссылка — одно устройство или один роутер (тогда весь дом). Для второго купите ещё одну.\n"
         "<b>Срок закончился?</b> Интернет работает, ИИ-сервисы — нет. «Мои ссылки» → Продлить — ссылка та же.\n"
         "<b>Не работает?</b> Напишите сюда — ответим."
     ),
@@ -269,8 +234,12 @@ class Shop:
             await self.__order(chat, user, arguments[0], None if arguments[1] == NO_CODE else arguments[1])
         elif action == Action.LINKS:
             await self.__links(chat, user)
-        elif action == Action.IOS and len(arguments) == 1:
-            await self.__ios(chat, user, arguments[0])
+        elif action == Action.IOS and len(arguments) == 1:          # the button under older messages
+            await self.__device(chat, user, arguments[0], Device.IPHONE.value)
+        elif action == Action.SETUP and len(arguments) == 1:
+            await self.__devices(chat, arguments[0])
+        elif action == Action.DEVICE and len(arguments) == 2:
+            await self.__device(chat, user, arguments[0], arguments[1])
         elif action == Action.HELP:
             await self.__help(chat, arguments[0] if arguments else None)
         elif action == Action.CANCEL and len(arguments) == 1:
@@ -291,7 +260,7 @@ class Shop:
             "<b>Smart DNS</b>\n"
             "ChatGPT, Claude, Gemini и другие ИИ — без VPN.\n"
             "Банки и Госуслуги работают как обычно, остальной интернет — напрямую.\n"
-            "Настройка за минуту, без приложений на iPhone и Mac.\n\n"
+            "Телефон, компьютер или сразу весь дом через роутер.\n\n"
             f"От {format(cheapest.price.normalize(), 'f')} USDT в месяц.",
             self.__menu_keyboard(),
         )
@@ -361,12 +330,21 @@ class Shop:
                 chat,
                 f"<b>Ссылка {number}</b>\nСтатус: {state}\nДо: {until}\nЗапросы: {link.get('queries', 0)}\n<code>{self.__url(str(link['token']))}</code>",
                 Keyboard(inline_keyboard=[[
+                    Button(text="Настроить", callback_data=callback(Action.SETUP, str(link["name"]))),
                     Button(text="Продлить", callback_data=callback(Action.EXTEND, str(link["name"]))),
-                    Button(text="iOS", callback_data=callback(Action.IOS, str(link["name"]))),
                 ]]),
             )
 
-    async def __ios(self, chat: int, user: int, name: str) -> None:
+    async def __devices(self, chat: int, name: str) -> None:
+        buttons = [Button(text=text, callback_data=callback(Action.DEVICE, name, device.value)) for device, text in DEVICE_BUTTONS.items()]
+        rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+        await self.__send(chat, "<b>Устройство</b>", Keyboard(inline_keyboard=rows))
+
+    async def __device(self, chat: int, user: int, name: str, kind: str) -> None:
+        """The steps for one device, with the buyer's own link in them; for iPhone and Mac the profile first."""
+        if kind not in tuple(Device):
+            return
+        device = Device(kind)
         try:
             link = next((link for link in await self.__own_links(user) if link.get("name") == name), None)
         except AgentError:
@@ -374,20 +352,25 @@ class Shop:
             return
         if link is None:
             return
-        profile = ios_profile(name, self.__url(str(link["token"])))
-        try:
-            await self.__telegram.send_document(chat, Attachment(name=PROFILE_NAME, content=profile), "Профиль iOS и macOS")
-        except TelegramError as e:
-            log.warning("cannot send a profile: %s", e)
+        url = self.__url(str(link["token"]))
+        if device in PROFILE_DEVICES:
+            try:
+                await self.__telegram.send_document(chat, Attachment(name=PROFILE_NAME, content=ios_profile(name, url)), "Профиль Smart DNS")
+            except TelegramError as e:
+                log.warning("cannot send a profile: %s", e)
+        await self.__send(chat, setup_text(device, url))
 
     def __topics_keyboard(self) -> Keyboard:
-        buttons = [Button(text=text, callback_data=callback(Action.HELP, topic.value)) for topic, text in TOPIC_BUTTONS.items()]
+        buttons = [Button(text=text, callback_data=callback(Action.HELP, topic)) for topic, text in TOPIC_BUTTONS.items()]
         rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
         return Keyboard(inline_keyboard=[*rows, [Button(text="Меню", callback_data=callback(Action.MENU))]])
 
     async def __help(self, chat: int, topic: str | None) -> None:
         if topic in tuple(Topic):
             await self.__send(chat, TOPICS[Topic(topic)], self.__topics_keyboard())
+            return
+        if topic in tuple(Device):
+            await self.__send(chat, setup_text(Device(topic), None), self.__topics_keyboard())
             return
         await self.__send(chat, "<b>Инструкция</b>", self.__topics_keyboard())
 
@@ -419,8 +402,8 @@ class Shop:
             int(order["customer"]),
             f"<b>{title}</b>\nДо: {until}\nСсылка: <code>{self.__url(str(paid['token']))}</code>",
             Keyboard(inline_keyboard=[[
-                Button(text="iOS", callback_data=callback(Action.IOS, str(paid["name"]))),
-                Button(text="Инструкция", callback_data=callback(Action.HELP)),
+                Button(text="Настроить", callback_data=callback(Action.SETUP, str(paid["name"]))),
+                Button(text="Вопросы", callback_data=callback(Action.HELP, Topic.QUESTIONS)),
             ]]),
         )
         decimals = await self.__chain.decimals()
