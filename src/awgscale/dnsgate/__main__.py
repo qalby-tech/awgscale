@@ -12,7 +12,7 @@ from awgscale.service.scheduler import get_scheduler
 from awgscale.service.tasks import ended_by_itself, vital
 
 from .app import app
-from .factory import get_admission, get_proxy, get_sites
+from .factory import get_admission, get_certificate, get_dot, get_proxy, get_sites
 from .settings import DnsgateSettings, get_settings
 from .watcher import reload_on_change
 
@@ -39,15 +39,25 @@ async def serve(settings: DnsgateSettings) -> int:
         access_log=False, log_config=None, server_header=False, timeout_keep_alive=KEEP_ALIVE_SECONDS,
     ))
     proxy = asyncio.create_task(get_proxy().serve())
-    files = asyncio.create_task(reload_on_change({settings.list_file: sites.load, settings.tokens_file: admission.load_codes}))
+    watched = {settings.list_file: sites.load, settings.tokens_file: admission.load_codes}
+    tasks = [proxy]
+    if settings.dot_zone:
+        certificate = get_certificate()
+        certificate.load()
+        watched[settings.acme_file] = certificate.load
+        dot = asyncio.create_task(get_dot().serve())
+        vital(dot, server, "DNS-over-TLS")
+        tasks.append(dot)
+    files = asyncio.create_task(reload_on_change(watched))
+    tasks.append(files)
     vital(proxy, server, "the SNI proxy")
     vital(files, server, "the watch of the list and the codes")
     try:
         await server.serve()
-        return 1 if ended_by_itself(proxy) or ended_by_itself(files) else 0
+        return 1 if any(ended_by_itself(task) for task in tasks) else 0
     finally:
-        proxy.cancel()
-        files.cancel()
+        for task in tasks:
+            task.cancel()
         scheduler.shutdown(wait=False)
 
 

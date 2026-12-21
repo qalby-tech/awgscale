@@ -57,6 +57,7 @@ class BotSettings(BaseSettings):
     poll_seconds: int = Field(default=10, ge=0, description="For how long Telegram may hold a request for updates open")
     retry_seconds: float = Field(default=3, gt=0, description="Seconds to wait before asking Telegram again after a failure")
     # the shop: everyone but the admin who writes to the bot may buy a smart-DNS code; off while no wallet is set
+    dot_zone: str = Field(default="", description="The zone of the codes' host names for Android's Private DNS (<label>.<zone>); empty: none, Android uses an app")
     shop_wallet: str = Field(default="", description="The address on BNB Smart Chain that buyers pay to; empty: no shop")
     shop_token: str = Field(default=USDT_BSC, description="The token buyers pay in (a BEP-20 contract)")
     shop_rpc_url: str = Field(default="https://bsc-rpc.publicnode.com", description="A BNB Smart Chain JSON-RPC node that answers eth_getLogs")

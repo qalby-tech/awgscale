@@ -58,6 +58,18 @@ http:
       middlewares: [doh-rate, security]
       tls:
         certResolver: le
+    # dot:begin — never reached (the TCP router `sni` takes these names on 443): here so that
+    # Traefik obtains and renews the wildcard of the codes' zone, which the smart DNS uses on 853.
+    dot-certificate:
+      entryPoints: [panel]
+      rule: 'HostRegexp(`^[0-9a-f]{20}\.__DOTZONE_RE__$`) && PathPrefix(`/dns-query`)'
+      priority: 100
+      service: smartdns
+      tls:
+        certResolver: dns
+        domains:
+          - main: "*.__DOTZONE__"
+    # dot:end
   middlewares:
     # Port 443 is open to the world (the DNS service decides for itself who it
     # answers); this keeps the panel for the admin addresses only.
@@ -113,6 +125,14 @@ tcp:
       service: sni
       tls:
         passthrough: true
+    # dot:begin — DNS-over-TLS on 853 for the codes' host names (<label>.<zone>), undecrypted
+    dot:
+      entryPoints: [dot]
+      rule: 'HostSNIRegexp(`^[0-9a-f]{20}\.__DOTZONE_RE__$`)'
+      service: dot
+      tls:
+        passthrough: true
+    # dot:end
   # the proxy needs the client's real address to decide whether to serve it
   serversTransports:
     with-client-address:
@@ -124,3 +144,10 @@ tcp:
         serversTransport: with-client-address
         servers:
           - address: "127.0.0.1:8445"
+    # dot:begin
+    dot:
+      loadBalancer:
+        serversTransport: with-client-address
+        servers:
+          - address: "127.0.0.1:8853"
+    # dot:end

@@ -29,6 +29,11 @@ class DnsgateSettings(BaseSettings):
     port: int = Field(default=8053, ge=1, le=65535, description="Port of the DoH listener")
     sni_port: int = Field(default=8445, ge=1, le=65535, description="Port of the SNI proxy")
     save_seconds: float = Field(default=30, gt=0, description="Seconds between two saves of the admissions")
+    dot_zone: str = Field(default="", description="The zone of the codes' host names (Android's Private DNS: <label>.<zone>); empty: no DNS-over-TLS")
+    dot_port: int = Field(default=8853, ge=1, le=65535, description="Port of the DNS-over-TLS listener (Traefik passes port 853 here, undecrypted)")
+    acme_file: Path = Field(default=Path("/acme/acme.json"), description="Traefik's certificates: the wildcard of dot_zone is read from it")
+    acme_resolver: str = Field(default="dns", description="The Traefik resolver that holds the wildcard certificate")
+    dot_connections: int = Field(default=512, ge=1, description="DNS-over-TLS connections served at once; more wait")
     usage_days: int = Field(default=90, ge=1, le=400, description="For how many days each device's use by day is kept")
 
     @field_validator("static_allow", mode="before")
@@ -36,10 +41,10 @@ class DnsgateSettings(BaseSettings):
     def split_spaces(cls, value: object) -> object:
         return frozenset(value.split()) if isinstance(value, str) else value
 
-    @field_validator("own_name")
+    @field_validator("own_name", "dot_zone")
     @classmethod
     def lowered(cls, value: str) -> str:
-        return value.lower()
+        return value.lower().strip(".")
 
     @property
     def upstream_host(self) -> str:
@@ -52,6 +57,14 @@ class DnsgateSettings(BaseSettings):
     @property
     def state_file(self) -> Path:
         return self.data_dir / STATE_FILE_NAME
+
+    @property
+    def dot_cert_file(self) -> Path:
+        return self.data_dir / "dot-cert.pem"
+
+    @property
+    def dot_key_file(self) -> Path:
+        return self.data_dir / "dot-key.pem"
 
     @property
     def allow_for(self) -> timedelta:

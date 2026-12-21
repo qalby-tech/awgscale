@@ -18,6 +18,7 @@ from typing import Callable
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError
 
 from awgscale.core.clock import utc_now
+from awgscale.core.dnshost import host_label
 
 from .settings import DnsgateSettings
 
@@ -92,6 +93,7 @@ class Admission:
         self.__clock = clock
         self.__codes: dict[str, Code] = {}                     # personal code → what it allows
         self.__by_name: dict[str, Code] = {}                   # device name → its code's terms
+        self.__by_label: dict[str, str] = {}                   # host label (Private DNS) → personal code
         self.__allowed: dict[str, datetime] = {}               # client address → until when the proxy admits it
         self.__owners: dict[str, str] = {}                     # client address → the device that admitted it last
         self.__seen: dict[str, Device] = {}                    # device name → what is known of it
@@ -114,7 +116,18 @@ class Admission:
             return
         self.__codes = codes
         self.__by_name = {entry.name: entry for entry in codes.values()}
+        self.__by_label = {host_label(code): code for code in codes}
         log.info("codes loaded: %d", len(self.__codes))
+
+    def code_of_host(self, host: str | None) -> str | None:
+        """The personal code a host name of the codes' zone stands for (<label>.<zone>); None for any other name."""
+        zone = self.__settings.dot_zone
+        if not host or not zone:
+            return None
+        label, dot, rest = host.lower().rstrip(".").partition(".")
+        if not dot or rest != zone:
+            return None
+        return self.__by_label.get(label)
 
     def __works(self, name: str | None) -> bool:
         entry = self.__by_name.get(name) if name else None

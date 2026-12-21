@@ -19,6 +19,11 @@ entryPoints:
   # tunnel itself is the encryption, and an address inside it has no certificate.
   app:
     address: ":8088"
+  # dot:begin — DNS-over-TLS (Android's Private DNS): passed undecrypted to the smart DNS,
+  # which ends TLS itself (the code is the name asked for). Left out without DOT_ZONE.
+  dot:
+    address: ":853"
+  # dot:end
 
 providers:
   file:
@@ -31,6 +36,15 @@ certificatesResolvers:
       storage: /acme/acme.json
       httpChallenge:
         entryPoint: web
+  # dot:begin — the wildcard of the codes' zone: DNS-01 through Cloudflare (the token in
+  # /run/secrets/traefik, shipped by the deploy); the smart DNS reads it from this store.
+  dns:
+    acme:
+      storage: /acme/acme.json
+      dnsChallenge:
+        provider: cloudflare
+        resolvers: ["1.1.1.1:53", "8.8.8.8:53"]
+  # dot:end
 
 api:
   dashboard: false

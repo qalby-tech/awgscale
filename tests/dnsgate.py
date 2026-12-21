@@ -659,6 +659,84 @@ def t_shop_codes():
     ok(old.proxy_admits("198.51.100.9"), "старый файл состояния (без владельцев) читается: приём действует до своего срока")
 
 
+def t_dot():
+    print("\n— DNS-over-TLS: частный DNS Android по имени <метка>.<зона>")
+    import base64 as b64module
+    import ssl
+    import subprocess
+    from awgscale.core.dnshost import host_label, host_name
+    from awgscale.dnsgate.admission import Admission
+    from awgscale.dnsgate.dot import Certificate, DotServer
+    from awgscale.dnsgate.service import Gate
+    from awgscale.dnsgate.settings import DnsgateSettings
+    from awgscale.dnsgate.sites import SiteList
+    from awgscale.dnsgate.upstream import Upstream
+    data = os.path.join(TMP, "dot-data")
+    os.makedirs(data)
+    cert = os.path.join(data, "made-cert.pem")
+    key = os.path.join(data, "made-key.pem")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "30", "-subj", "/CN=*.dot.test",
+                    "-addext", "subjectAltName=DNS:*.dot.test", "-keyout", key, "-out", cert], check=True, capture_output=True)
+    acme = os.path.join(data, "acme.json")
+    with open(acme, "w") as f:
+        json.dump({"le": {"Certificates": []}, "dns": {"Certificates": [{"domain": {"main": "*.dot.test"},
+                   "certificate": b64module.b64encode(open(cert, "rb").read()).decode(), "key": b64module.b64encode(open(key, "rb").read()).decode()}]}}, f)
+    tokens = os.path.join(data, "dns-tokens.json")
+    with open(tokens, "w") as f:
+        json.dump({"tokens": {"Code-Shop_1": {"name": "shop", "created": 1}, "code-shut": {"name": "shut", "created": 1, "closed": True}}}, f)
+    port = free_ports(1)[0]
+    settings = DnsgateSettings(proxy_ip=PROXY_IP, upstream=f"127.0.0.1:{UPSTREAM_PORT}", list_file=LIST_FILE, tokens_file=tokens, data_dir=data,
+                               dot_zone="DOT.test.", acme_file=acme, dot_port=port, bind="127.0.0.1")
+    ok(settings.dot_zone == "dot.test" and host_label("Code-Shop_1") == host_label("Code-Shop_1").lower() and len(host_label("Code-Shop_1")) == 20,
+       "метка кода: 20 строчных шестнадцатеричных знаков, зона — в нижнем регистре без точки в конце")
+    admission = Admission(settings)
+    admission.load_codes()
+    sites = SiteList(settings.list_file)
+    sites.load()
+    certificate = Certificate(settings)
+    certificate.load()
+    ok(certificate.context is not None and oct(os.stat(settings.dot_key_file).st_mode & 0o777) == "0o600", "сертификат зоны прочитан из хранилища Traefik, ключ — только владельцу")
+    server = DotServer(settings, admission, Gate(settings, sites, Upstream(settings)), certificate)
+
+    async def ask(name, server_name, ip="203.0.113.91"):
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(proxy_v2(ip))
+        await writer.drain()
+        client = ssl.create_default_context(cafile=cert)
+        try:
+            await writer.start_tls(client, server_hostname=server_name)
+            message = query(name)
+            writer.write(struct.pack("!H", len(message)) + message)
+            await writer.drain()
+            length = struct.unpack("!H", await asyncio.wait_for(reader.readexactly(2), 5))[0]
+            return answers(await reader.readexactly(length))
+        except (OSError, asyncio.IncompleteReadError, ssl.SSLError, TimeoutError):
+            return None
+        finally:
+            writer.close()
+
+    async def run_all():
+        task = asyncio.create_task(server.serve())
+        await asyncio.sleep(0.2)
+        seen = {
+            "listed": await ask("site.example", host_name("Code-Shop_1", "dot.test")),
+            "upper": await ask("site.example", host_name("Code-Shop_1", "dot.test").upper()),
+            "plain": await ask("fresh.example", host_name("Code-Shop_1", "dot.test")),
+            "closed": await ask("site.example", host_name("code-shut", "dot.test")),
+            "unknown": await ask("site.example", "00000000000000000000.dot.test"),
+            "other zone": await ask("site.example", host_name("Code-Shop_1", "dot.other")),
+        }
+        task.cancel()
+        return seen
+    seen = asyncio.run(run_all())
+    ok(seen["listed"] == [PROXY_IP] and seen["upper"] == [PROXY_IP], "своё имя (и в верхнем регистре): имя из списка — адрес прокси", seen)
+    ok(seen["plain"] == ["198.51.100.7"], "имя не из списка — ответ блокировщика, как везде", seen)
+    ok(seen["closed"] not in (None, [PROXY_IP]), "закрытый код по DoT: простые ответы, без прокси", seen)
+    ok(seen["unknown"] is None and seen["other zone"] is None, "незнакомая метка и чужая зона — соединение закрыто без ответа", seen)
+    ok(admission.code_of_host(host_name("Code-Shop_1", "dot.test")) == "Code-Shop_1" and admission.code_of_host("dot.test") is None
+       and admission.code_of_host("x.y.dot.test") is None, "имя → код: только одна метка прямо под зоной")
+
+
 def main():
     try:
         ok(start_new(), "шлюз запущен")
@@ -669,6 +747,7 @@ def main():
         t_same_functions()
         t_parts()
         t_shop_codes()
+        t_dot()
         t_switch_over()
     finally:
         if NEW and NEW.poll() is None:

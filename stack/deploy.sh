@@ -230,7 +230,15 @@ fi
 # ── the files: put beside what is in use (.next), taken into use below ───────
 "${SCP[@]}" "$HERE/stack/compose.yml" entry:$R/compose.yml.next
 edges_yaml=$(for ip in ${EDGE_ADDRESSES:-}; do printf '"%s", ' "$ip"; done | sed 's/, $//')
-sed "s|__EDGES__|$edges_yaml|" "$HERE/stack/traefik/traefik.yml" | "${SSH[@]}" entry "cat > $R/traefik/traefik.yml.next"
+# DNS-over-TLS for the codes' host names (DOT_ZONE in site.env): the parts marked `dot:` are left out without it
+dot_strip='/# dot:begin/,/# dot:end/d'
+dot_zone_re=""
+if [ -n "${DOT_ZONE:-}" ]; then
+    [[ $DOT_ZONE =~ ^[a-z0-9.-]+$ ]] || { echo "DOT_ZONE in site.env: a DNS name such as dns.example.net, not $DOT_ZONE" >&2; exit 1; }
+    dot_strip='/# dot:begin/d; /# dot:end/d'
+    dot_zone_re=${DOT_ZONE//./\\.}
+fi
+sed "s|__EDGES__|$edges_yaml|; $dot_strip" "$HERE/stack/traefik/traefik.yml" | "${SSH[@]}" entry "cat > $R/traefik/traefik.yml.next"
 "${SCP[@]}" "$HERE/stack/probes.sh" entry:$R/probes.sh
 # the boot gate's unit and the reboot safety net: copies to install from (see `watch` below)
 "${SCP[@]}" "$HERE/stack/cascade-apply.service" "$HERE/stack/deadman.sh" "$HERE/stack/vpn-deadman.service" "$HERE/stack/vpn-deadman.timer" entry:$R/
@@ -241,13 +249,22 @@ fi
 GEODNS_ZONES=""
 if [ -n "${GEODNS_NAMESERVERS:-}" ]; then GEODNS_ZONES=$(echo "$DOMAIN ${GEODNS_TEST_ZONE:-}" | xargs); fi
 allow_yaml=$(for ip in $PANEL_ALLOW; do printf '"%s/32", ' "$ip"; done | sed 's/, $//')
-sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|" "$HERE/stack/traefik/dynamic.yml" \
+sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|; $dot_strip; s|__DOTZONE_RE__|$dot_zone_re|g; s|__DOTZONE__|${DOT_ZONE:-}|g" "$HERE/stack/traefik/dynamic.yml" \
     | "${SSH[@]}" entry "cat > $R/traefik/dynamic.yml.next"
+# the Cloudflare token Traefik needs for the wildcard of DOT_ZONE (DNS-01): only while DOT_ZONE is set
+"${SSH[@]}" entry "mkdir -p $R/traefik/secrets && chmod 700 $R/traefik/secrets"
+if [ -n "${DOT_ZONE:-}" ]; then
+    token_file="${CLOUDFLARE_TOKEN_FILE:-$HOME/.config/awgscale/cloudflare-token}"
+    [ -s "$token_file" ] || { echo "DOT_ZONE is set but the Cloudflare token is not in $token_file" >&2; exit 1; }
+    "${SSH[@]}" entry "umask 077; cat > $R/traefik/secrets/cloudflare-token.next; if cmp -s $R/traefik/secrets/cloudflare-token.next $R/traefik/secrets/cloudflare-token; then rm -f $R/traefik/secrets/cloudflare-token.next; else mv -f $R/traefik/secrets/cloudflare-token.next $R/traefik/secrets/cloudflare-token; fi" < "$token_file"
+else
+    "${SSH[@]}" entry "rm -f $R/traefik/secrets/cloudflare-token"
+fi
 # the bot's token and the stack's .env: written only when they differ from what is there
 has bot && "${SSH[@]}" entry "umask 077; cat > $R/bot/token.next; if cmp -s $R/bot/token.next $R/bot/token; then rm -f $R/bot/token.next; else cat $R/bot/token.next > $R/bot/token; rm -f $R/bot/token.next; fi" < "$HERE/panel/.bot-token"
 admin_id=
 if has bot; then admin_id=$(tr -dc 0-9 < "$HERE/bot/admin-id"); fi
-"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nGEODNS_ZONES=%s\nGEODNS_NAMESERVERS=%s\nSHOP_WALLET=%s\nSHOP_PLANS=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' '$GEODNS_ZONES' '${GEODNS_NAMESERVERS:-}' '${SHOP_WALLET:-}' '${SHOP_PLANS:-}' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
+"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nGEODNS_ZONES=%s\nGEODNS_NAMESERVERS=%s\nSHOP_WALLET=%s\nSHOP_PLANS=%s\nDOT_ZONE=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' '$GEODNS_ZONES' '${GEODNS_NAMESERVERS:-}' '${SHOP_WALLET:-}' '${SHOP_PLANS:-}' '${DOT_ZONE:-}' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
     && if cmp -s $R/.env.next $R/.env; then rm -f $R/.env.next; else mv -f $R/.env.next $R/.env; fi"
 
 if [[ -z "${SERVICES// /}" ]]; then
@@ -612,6 +629,13 @@ if [[ " ${profiles//,/ } " == *" cascade "* && -n "$geo_names" && -n "$geo_bind"
 elif [ -n "$geo_bind" ]; then
     ufw --force delete allow proto udp to "$geo_bind" port 53 >/dev/null 2>&1 || true
     ufw --force delete allow proto tcp to "$geo_bind" port 53 >/dev/null 2>&1 || true
+fi
+# DNS-over-TLS (Android's Private DNS) on 853, while DOT_ZONE is set and the smart DNS runs
+dot_zone=$(sed -n 's/^DOT_ZONE=//p' .env 2>/dev/null || true)
+if [[ " ${profiles//,/ } " == *" smartdns "* && -n "$dot_zone" ]]; then
+    ufw allow 853/tcp comment 'Traefik: DNS-over-TLS for the smart DNS codes' >/dev/null
+else
+    ufw --force delete allow 853/tcp >/dev/null 2>&1 || true
 fi
 # control's door for the node agents: reached over the exit links only, never from outside
 if [[ " ${profiles//,/ } " == *" cascade "* ]]; then

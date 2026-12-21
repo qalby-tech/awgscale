@@ -29,6 +29,10 @@ services:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
       - ./traefik/acme:/acme
+      # the Cloudflare token for the wildcard of the codes' zone (DOT_ZONE); empty without it
+      - ./traefik/secrets:/run/secrets/traefik:ro
+    environment:
+      CF_DNS_API_TOKEN_FILE: /run/secrets/traefik/cloudflare-token
 
   panel:
     image: awgscale-panel:local
@@ -86,6 +90,7 @@ services:
       PANEL_AGENT_SOCKET: /run/vpn-panel/agent.sock
       # the shop (smart-DNS codes for USDT on BNB Smart Chain): open only when the wallet is set
       BOT_SHOP_WALLET: "${SHOP_WALLET:-}"
+      BOT_DOT_ZONE: "${DOT_ZONE:-}"
       BOT_SHOP_PLANS: "${SHOP_PLANS:-1m:30:3:250,3m:90:8:650,12m:365:25:2000}"
     # measured: about 45 MB at rest
     mem_limit: 128m
@@ -124,6 +129,8 @@ services:
       DNSGATE_TOKENS_FILE: /lists/dns-tokens.json
       DNSGATE_DATA_DIR: /data
       DNSGATE_BIND: "0.0.0.0"
+      # the codes' host names for Android's Private DNS (<label>.<zone> on 853); empty: none
+      DNSGATE_DOT_ZONE: "${DOT_ZONE:-}"
       DNSGATE_PORT: "8053"
       DNSGATE_SNI_PORT: "8445"
     # measured: about 50 MB at rest; every proxied connection adds its buffers
@@ -131,6 +138,7 @@ services:
     ports:
       - "127.0.0.1:8054:8053"
       - "127.0.0.1:8445:8445"
+      - "127.0.0.1:8853:8853"
     # its network leaves through a foreign exit (cascade.conf VIA_EXIT_SUBNETS),
     # so proxied connections reach the sites from the exit's address
     networks: [botnet]
@@ -141,6 +149,8 @@ services:
       # directories, not files: the list and the codes are replaced on every save
       - ./lists:/lists:ro
       - ./smartdns-data:/data
+      # Traefik's certificates: the wildcard of DOT_ZONE, for DNS-over-TLS
+      - ./traefik/acme:/acme:ro
 
   # ── history and logs: stores with a retention period, never ad-hoc files ────
   # Prometheus keeps the traffic counters (scraped from the panel's internal

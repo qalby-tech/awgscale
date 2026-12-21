@@ -36,7 +36,9 @@ async def admitted(request: Request, admission: Annotated[Admission, Depends(the
     A closed, expired or over-limit code is let through for plain answers only."""
     # Traefik is the only way in (loopback port), so its header is trustworthy
     address = (request.headers.get("X-Real-Ip") or (request.client.host if request.client else "")).strip()
-    admit = admission.admit(address, request.path_params.get("code"))
+    # the code is in the address (/dns-query/<code>), or in the host name (<label>.<zone>/dns-query)
+    host = (request.headers.get("Host") or "").partition(":")[0]
+    admit = admission.admit(address, request.path_params.get("code") or admission.code_of_host(host))
     if admit is Admit.REFUSED:
         raise HTTPException(HTTPStatus.NOT_FOUND)
     return admit

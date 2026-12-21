@@ -40,59 +40,68 @@ def _command(url: str | None, command: str) -> str:
     return "<pre>" + escape(command.replace("LINK", url or "ВАША_ССЫЛКА"), quote=False) + "</pre>"
 
 
-def setup_text(device: Device, url: str | None) -> str:
+def setup_text(device: Device, url: str | None, host: str | None = None) -> str:
+    """The steps for one kind of device: short, one action a line. `host` is the code's name for
+    Android's Private DNS (none while the server has no such names: the Intra app then)."""
     if device is Device.IPHONE:
-        first = "1. Откройте файл профиля выше" if url else "1. «Мои ссылки» → «Настроить» → «iPhone, iPad»: бот пришлёт файл профиля"
+        first = "1. Нажмите на файл выше" if url else "1. «Мои ссылки» → «Настроить» → «iPhone, iPad» — придёт файл. Нажмите на него"
         return (
             "<b>iPhone, iPad</b>\n"
-            f"{first} → «Сохранить в Файлы» → откройте его в «Файлах».\n"
-            "2. Настройки → «Профиль загружен» → Установить.\n"
-            "3. Если не заработало: Настройки → Основные → VPN и управление устройством → DNS → Тут и там.\n\n"
-            "Удалить: Настройки → Основные → VPN и управление устройством → профиль → Удалить."
+            f"{first} → «Поделиться» → «Сохранить в Файлы».\n"
+            "2. Откройте файл в «Файлах» → «Разрешить».\n"
+            "3. Настройки → «Профиль загружен» → Установить.\n\n"
+            "Удалить: Настройки → Основные → VPN и управление устройством."
         )
     if device is Device.MAC:
-        first = "1. Откройте файл профиля выше" if url else "1. «Мои ссылки» → «Настроить» → «Mac»: бот пришлёт файл профиля, откройте его"
+        first = "1. Откройте файл выше" if url else "1. «Мои ссылки» → «Настроить» → «Mac» — придёт файл. Откройте его"
         return (
             "<b>Mac</b>\n"
             f"{first}.\n"
-            "2. Системные настройки → Конфиденциальность и безопасность → Профили → «Тут и там» → Установить."
+            "2. Системные настройки → Конфиденциальность и безопасность → Профили → Установить."
         )
     if device is Device.ANDROID:
+        if host or not url:
+            name = f"<pre>{escape(host, quote=False)}</pre>" if host else "<i>имя из «Мои ссылки»</i>\n"
+            return (
+                "<b>Android</b> — без приложений\n"
+                f"1. Скопируйте имя:\n{name}"
+                "2. Настройки → Сеть и интернет → Частный DNS.\n"
+                "3. «Имя хоста провайдера» → вставьте → Сохранить.\n\n"
+                "Samsung: Настройки → Подключения → Другие настройки → Частный DNS."
+            )
         return (
             "<b>Android</b>\n"
-            "Встроенный «Частный DNS» ссылку не принимает — нужно приложение.\n\n"
-            "<b>Для всего телефона</b>: приложение Intra → Настройки → Выбрать DNS-сервер → Свой URL → вставьте:\n"
+            "1. Установите приложение Intra.\n"
+            "2. Настройки → Выбрать DNS-сервер → Свой URL → вставьте:\n"
             f"{_paste(url)}"
-            "→ Включить.\n\n"
-            "<b>Только Chrome</b>: Настройки → Конфиденциальность и безопасность → Безопасный DNS → Выбрать поставщика → вставьте ту же ссылку."
+            "3. Включить."
         )
     if device is Device.COMPUTER:
         return (
             "<b>Компьютер</b> — в браузере\n"
-            "<b>Chrome, Edge</b>: Настройки → Конфиденциальность и безопасность → Безопасность → Использовать безопасный DNS → "
-            "Выбрать поставщика → Другой → вставьте:\n"
+            "1. Скопируйте ссылку:\n"
             f"{_paste(url)}"
-            "<b>Firefox</b>: Настройки → Приватность и защита → DNS через HTTPS → Максимальная защита → Свой → та же ссылка.\n"
-            "<b>Mac</b>: лучше профиль — он для всех программ."
+            "2. <b>Chrome, Edge</b>: Настройки → Конфиденциальность → Безопасный DNS → Другой → вставьте.\n"
+            "    <b>Firefox</b>: Настройки → Приватность → DNS через HTTPS → Максимальная защита → Свой → вставьте.\n\n"
+            "Mac: лучше профиль — он для всех программ."
         )
     return (
-        "<b>Роутер</b> — сразу для всех устройств дома\n\n"
-        "<b>Keenetic</b>: Сетевые правила → Интернет-фильтры → Серверы DNS → Добавить сервер → DNS-over-HTTPS → вставьте:\n"
+        "<b>Роутер</b> — сразу весь дом\n\n"
+        "<b>Keenetic</b>: Интернет-фильтры → Серверы DNS → Добавить → DNS-over-HTTPS → вставьте:\n"
         f"{_paste(url)}"
-        "Затем: Интернет → ваше подключение → «Игнорировать DNSv4 интернет-провайдера». Или в командной строке (my.keenetic.net/a):\n"
-        + _command(url, "dns-proxy https upstream LINK dnsm\nsystem configuration save")
-        + "\n<b>MikroTik</b> (RouterOS 7), в Terminal:\n"
+        "Затем в подключении к интернету включите «Игнорировать DNS провайдера».\n\n"
+        "<b>MikroTik</b> (RouterOS 7) — вставьте в Terminal:\n"
         + _command(url, "/tool fetch url=https://curl.se/ca/cacert.pem\n"
                         "/certificate import file-name=cacert.pem passphrase=\"\"\n"
                         "/ip dhcp-client set [find] use-peer-dns=no\n"
                         f"/ip dns set servers={BOOTSTRAP_DNS} use-doh-server=LINK verify-doh-cert=yes allow-remote-requests=yes\n"
                         "/ip dns cache flush")
-        + "\n<b>OpenWrt</b>, по SSH:\n"
+        + "\n<b>OpenWrt</b> — вставьте по SSH:\n"
         + _command(url, "opkg update && opkg install https-dns-proxy\n"
                         "while uci -q delete https-dns-proxy.@https-dns-proxy[1]; do :; done\n"
                         "uci set https-dns-proxy.@https-dns-proxy[0].resolver_url='LINK'\n"
                         f"uci set https-dns-proxy.@https-dns-proxy[0].bootstrap_dns='{BOOTSTRAP_DNS},{BOOTSTRAP_DNS_SECOND}'\n"
                         "uci commit https-dns-proxy && /etc/init.d/https-dns-proxy restart")
-        + "\nОбычные роутеры (TP-Link, ASUS и другие) ссылку DoH не принимают — настройте устройства по отдельности.\n"
-        "В браузерах выключите свой «Безопасный DNS», иначе они идут мимо роутера."
+        + "\nTP-Link, ASUS и другие ссылку не принимают — настройте устройства по одному.\n"
+        "В браузерах выключите «Безопасный DNS»: иначе они идут мимо роутера."
     )

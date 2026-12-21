@@ -972,6 +972,11 @@ def transfer_log(amount, block, tx="0x" + "a" * 64, index=7):
             "data": hex(amount), "blockNumber": hex(block), "transactionHash": tx, "logIndex": hex(index), "removed": False}
 
 
+def said(call):
+    """What a sent message says: its text, or the caption under a picture."""
+    return call.get("text") if "text" in call else call.get("caption", "")
+
+
 def t_shop():
     print("\n— магазин: экраны покупателя, заказ, оплата в сети")
     bot = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}", shop_verify_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}",
@@ -985,8 +990,8 @@ def t_shop():
     sent = bot.press("s:h", sender=STRANGER, chat=STRANGER)
     topics = [b["callback_data"] for row in sent[-1]["reply_markup"]["inline_keyboard"] for b in row]
     ok(sent[-1]["text"] == "<b>Инструкция</b>" and topics == ["s:h:ios", "s:h:mac", "s:h:android", "s:h:pc", "s:h:router", "s:h:pay", "s:h:faq", "s:m"], "инструкция: по устройствам и роутеру, оплата, вопросы", topics)
-    ok(all(bot.press(topic, sender=STRANGER, chat=STRANGER)[-1]["text"].startswith("<b>") for topic in topics[:-1])
-       and "BNB Smart Chain (BEP-20)" in bot.press("s:h:pay", sender=STRANGER, chat=STRANGER)[-1]["text"], "каждая тема открывается; в оплате — сеть BEP-20")
+    ok(all(said(bot.press(topic, sender=STRANGER, chat=STRANGER)[-1]).startswith("<b>") for topic in topics[:-1])
+       and "BNB Smart Chain (BEP-20)" in said(bot.press("s:h:pay", sender=STRANGER, chat=STRANGER)[-1]), "каждая тема открывается; в оплате — сеть BEP-20")
     ok(bot.say("/start", sender=STRANGER, chat=-100500) == [], "в общем чате магазин молчит")
     sent = bot.press("s:b", sender=STRANGER, chat=STRANGER)
     texts = [c.get("text") for c in sent if c["method"] == "sendMessage"]
@@ -1094,16 +1099,23 @@ def t_shop():
     documents = [c for c in sent if c["method"] == "sendDocument"]
     profile = plistlib.loads(documents[0]["files"]["document"][1]) if documents else {}
     ok(profile.get("PayloadContent", [{}])[0].get("DNSSettings") == {"DNSProtocol": "HTTPS", "ServerURL": "https://vpn.example/dns-query/tok-bought"}
-       and sent[-1]["text"].startswith("<b>iPhone, iPad</b>"), "iPhone: профиль с DNS через DoH по своей ссылке, затем шаги", profile)
-    router = bot.press(f"s:d:tg{STRANGER}_k3x9q2w8:router", sender=STRANGER, chat=STRANGER)[-1]["text"]
-    ok("<pre>https://vpn.example/dns-query/tok-bought</pre>" in router and "dns-proxy https upstream https://vpn.example/dns-query/tok-bought dnsm" in router
-       and "use-doh-server=https://vpn.example/dns-query/tok-bought" in router and "resolver_url='https://vpn.example/dns-query/tok-bought'" in router and len(router) < 4096,
-       "роутер: ссылка и команды Keenetic, MikroTik, OpenWrt со своей ссылкой — копировать и вставить", router)
-    android = bot.press(f"s:d:tg{STRANGER}_k3x9q2w8:android", sender=STRANGER, chat=STRANGER)[-1]["text"]
-    ok("<pre>https://vpn.example/dns-query/tok-bought</pre>" in android, "Android: ссылка блоком для копирования")
+       and said(sent[-1]).startswith("<b>iPhone, iPad</b>"), "iPhone: профиль с DNS через DoH по своей ссылке, затем шаги", profile)
+    router = said(bot.press(f"s:d:tg{STRANGER}_k3x9q2w8:router", sender=STRANGER, chat=STRANGER)[-1])
+    ok("<pre>https://vpn.example/dns-query/tok-bought</pre>" in router and "use-doh-server=https://vpn.example/dns-query/tok-bought" in router and "resolver_url='https://vpn.example/dns-query/tok-bought'" in router and len(router) < 4096,
+       "роутер: ссылка для Keenetic, команды MikroTik и OpenWrt со своей ссылкой — копировать и вставить", router)
+    android_sent = bot.press(f"s:d:tg{STRANGER}_k3x9q2w8:android", sender=STRANGER, chat=STRANGER)
+    android = said(android_sent[-1])
+    ok("<pre>https://vpn.example/dns-query/tok-bought</pre>" in android and android_sent[-1]["method"] == "sendPhoto"
+       and android_sent[-1]["files"]["photo"][0] == "android.png", "Android без частного DNS на сервере: картинка, под ней — Intra и ссылка блоком", android)
+    named = Bot(shop_wallet=WALLET, dot_zone="dns.example", shop_updates_per_minute=1000)
+    from awgscale.core.dnshost import host_name
+    android = said(named.press(f"s:d:tg{STRANGER}_k3x9q2w8:android", sender=STRANGER, chat=STRANGER)[-1])
+    links = said(named.press("s:l", sender=STRANGER, chat=STRANGER)[-1])
+    ok(f"<pre>{host_name('tok-bought', 'dns.example')}</pre>" in android and "Частный DNS" in android and "Intra" not in android
+       and f"Android: <code>{host_name('tok-bought', 'dns.example')}</code>" in links, "с частным DNS: Android без приложений — своё имя блоком; оно же в «Мои ссылки»", android)
     ok(not [c for c in bot.press("s:d:tg1_zzzzzzzz:ios", sender=STRANGER, chat=STRANGER) if c["method"] in ("sendDocument", "sendMessage")]
        and not [c for c in bot.press("s:i:tg1_zzzzzzzz", sender=STRANGER, chat=STRANGER) if c["method"] == "sendDocument"], "чужая ссылка — ни профиля, ни шагов")
-    ok("ВАША_ССЫЛКА" in bot.press("s:h:router", sender=STRANGER, chat=STRANGER)[-1]["text"], "общая инструкция роутера: показано, куда вставить ссылку")
+    ok("ВАША_ССЫЛКА" in said(bot.press("s:h:router", sender=STRANGER, chat=STRANGER)[-1]), "общая инструкция роутера: показано, куда вставить ссылку")
     AG.asked.clear()
     bot.press(f"s:u:3m:tg{STRANGER}_k3x9q2w8", sender=STRANGER, chat=STRANGER)
     ok(decode([a for a in AG.commands() if a[0] == "shop-order"][-1][1]).get("code") == f"tg{STRANGER}_k3x9q2w8", "продление — заказ на свою ссылку (агент проверит, чья она)")

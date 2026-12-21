@@ -13,6 +13,7 @@ import logging
 import plistlib
 import time
 import uuid
+from pathlib import Path
 from collections import deque
 from datetime import datetime
 from decimal import Decimal
@@ -21,6 +22,7 @@ from typing import Any
 
 from .agent import Agent, AgentError
 from .chain import Chain, ChainError, Transfer
+from awgscale.core.dnshost import host_name
 from awgscale.service.qr import qr_png
 
 from .format import escaped
@@ -38,6 +40,8 @@ CUSTOMER_PREFIX = "tg:"
 SOURCE_SHOP = "api"                 # the codes the shop makes are the API's (awgscale.agent.dns.models.DeviceSource.API)
 SHOWN_DECIMALS = 4                  # the unique part of an amount is in steps of 0.0001
 MINUTE = 60.0
+PICTURES = Path(__file__).parent / "pictures"
+CAPTION_LIMIT = 1024
 PROFILE_NAME = "tut-i-tam.mobileconfig"
 PROFILE_TYPE = "com.apple.dnsSettings.managed"
 WHEN_FORMAT = "%d.%m.%Y %H:%M"
@@ -219,6 +223,27 @@ class Shop:
 
     def __url(self, token: str) -> str:
         return f"https://{self.__settings.domain}/dns-query/{token}"
+
+    def __host(self, token: str) -> str | None:
+        """The code's name for Android's Private DNS; none while the server has no such names."""
+        return host_name(token, self.__settings.dot_zone) if self.__settings.dot_zone else None
+
+    async def __steps(self, chat: int, device: Device, text: str, keyboard: Keyboard | None = None) -> None:
+        """The steps under the device's picture; a text past a caption's limit comes on its own after it."""
+        picture = PICTURES / f"{device.value}.png"
+        try:
+            content = picture.read_bytes()
+        except OSError:
+            await self.__send(chat, text, keyboard)
+            return
+        try:
+            if len(text) <= CAPTION_LIMIT:
+                await self.__telegram.send_photo(chat, Attachment(name=picture.name, content=content), text, keyboard)
+                return
+            await self.__telegram.send_photo(chat, Attachment(name=picture.name, content=content), "")
+        except TelegramError as e:
+            log.warning("cannot send a picture: %s", e)
+        await self.__send(chat, text, keyboard)
 
     async def __send(self, chat: int, text: str, keyboard: Keyboard | None = None) -> None:
         try:
@@ -440,7 +465,8 @@ class Shop:
             state = LINK_STATES.get(LinkState(link["state"]), "") if link.get("state") in tuple(LinkState) else ""
             await self.__send(
                 chat,
-                f"<b>Ссылка {number}</b>\nСтатус: {state}\nДо: {until}\nЗапросы: {link.get('queries', 0)}\n<code>{self.__url(str(link['token']))}</code>",
+                f"<b>Ссылка {number}</b>\nСтатус: {state}\nДо: {until}\nЗапросы: {link.get('queries', 0)}\n<code>{self.__url(str(link['token']))}</code>"
+                + (f"\nAndroid: <code>{self.__host(str(link['token']))}</code>" if self.__host(str(link["token"])) else ""),
                 Keyboard(inline_keyboard=[[
                     Button(text="Настроить", callback_data=callback(Action.SETUP, str(link["name"]))),
                     Button(text="Продлить", callback_data=callback(Action.EXTEND, str(link["name"]))),
@@ -470,7 +496,7 @@ class Shop:
                 await self.__telegram.send_document(chat, Attachment(name=PROFILE_NAME, content=ios_profile(name, url)), "Профиль «Тут и там»")
             except TelegramError as e:
                 log.warning("cannot send a profile: %s", e)
-        await self.__send(chat, setup_text(device, url))
+        await self.__steps(chat, device, setup_text(device, url, self.__host(str(link["token"]))))
 
     def __topics_keyboard(self) -> Keyboard:
         buttons = [Button(text=text, callback_data=callback(Action.HELP, topic)) for topic, text in TOPIC_BUTTONS.items()]
@@ -482,7 +508,7 @@ class Shop:
             await self.__send(chat, TOPICS[Topic(topic)], self.__topics_keyboard())
             return
         if topic in tuple(Device):
-            await self.__send(chat, setup_text(Device(topic), None), self.__topics_keyboard())
+            await self.__steps(chat, Device(topic), setup_text(Device(topic), None), self.__topics_keyboard())
             return
         await self.__send(chat, "<b>Инструкция</b>", self.__topics_keyboard())
 
@@ -516,7 +542,8 @@ class Shop:
         title = "Продлено" if paid.get("extended") else "Оплачено"
         await self.__send(
             int(order["customer"]),
-            f"<b>{title}</b>\nДо: {until}\nСсылка: <code>{self.__url(str(paid['token']))}</code>",
+            f"<b>{title}</b>\nДо: {until}\nСсылка: <code>{self.__url(str(paid['token']))}</code>"
+            + (f"\nAndroid: <code>{self.__host(str(paid['token']))}</code>" if self.__host(str(paid["token"])) else ""),
             Keyboard(inline_keyboard=[[
                 Button(text="Настроить", callback_data=callback(Action.SETUP, str(paid["name"]))),
                 Button(text="Вопросы", callback_data=callback(Action.HELP, Topic.QUESTIONS)),
