@@ -254,8 +254,9 @@ sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|; $dot_strip; s|__DOTZONE_R
 # the Cloudflare token Traefik needs for the wildcard of DOT_ZONE (DNS-01): only while DOT_ZONE is set
 "${SSH[@]}" entry "mkdir -p $R/traefik/secrets && chmod 700 $R/traefik/secrets"
 if [ -n "${DOT_ZONE:-}" ]; then
-    token_file="${CLOUDFLARE_TOKEN_FILE:-$HOME/.config/awgscale/cloudflare-token}"
-    [ -s "$token_file" ] || { echo "DOT_ZONE is set but the Cloudflare token is not in $token_file" >&2; exit 1; }
+    # its own token, DNS edit of that one zone only: it lives on the server, so it must not be the operator's wider one
+    token_file="${DNS01_TOKEN_FILE:-$HOME/.config/awgscale/cloudflare-dns01-token}"
+    [ -s "$token_file" ] || { echo "DOT_ZONE is set but its Cloudflare token (Zone · DNS · Edit, that zone only) is not in $token_file" >&2; exit 1; }
     "${SSH[@]}" entry "umask 077; cat > $R/traefik/secrets/cloudflare-token.next; if cmp -s $R/traefik/secrets/cloudflare-token.next $R/traefik/secrets/cloudflare-token; then rm -f $R/traefik/secrets/cloudflare-token.next; else mv -f $R/traefik/secrets/cloudflare-token.next $R/traefik/secrets/cloudflare-token; fi" < "$token_file"
 else
     "${SSH[@]}" entry "rm -f $R/traefik/secrets/cloudflare-token"
