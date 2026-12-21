@@ -12,19 +12,11 @@ from typing import Annotated
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from awgscale.core.plans import parse_plans
+
 STATS_FILE_NAME = "stats.json"
 # USDT on BNB Smart Chain (BEP-20); its symbol and decimals are read from the contract itself
 USDT_BSC = "0x55d398326f99059fF775485246999027B3197955"
-# a plan as the setting writes it:   3m:90:8:650   — its id, the days it gives, its price in the token, in Stars (may be left out)
-PLAN_RE = re.compile(
-    r"""
-    ^(?P<id>[a-z0-9]{1,8}):      # 3m
-    (?P<days>[1-9][0-9]{0,3}):   # 90
-    (?P<price>[0-9]+(?:\.[0-9]{1,2})?)   # 8
-    (?::(?P<stars>[1-9][0-9]{0,5}))?\Z   # :650
-    """,
-    re.VERBOSE,
-)
 # an address on the chain:   0x1111111111111111111111111111111111111111
 CHAIN_ADDRESS_RE = re.compile(
     r"""
@@ -58,6 +50,8 @@ class BotSettings(BaseSettings):
     retry_seconds: float = Field(default=3, gt=0, description="Seconds to wait before asking Telegram again after a failure")
     # the shop: everyone but the admin who writes to the bot may buy a smart-DNS code; off while no wallet is set
     dot_zone: str = Field(default="", description="The zone of the codes' host names for Android's Private DNS (<label>.<zone>); empty: none, Android uses an app")
+    shop_page: str = Field(default="", description="The shop's page (https://<domain>/shop/): the bot's Mini App, behind its menu button; empty: none")
+    shop_name: str = Field(default="Тут и там", max_length=64, description="The bot's name Telegram shows while the shop is open")
     shop_wallet: str = Field(default="", description="The address on BNB Smart Chain that buyers pay to; empty: no shop")
     shop_token: str = Field(default=USDT_BSC, description="The token buyers pay in (a BEP-20 contract)")
     shop_rpc_url: str = Field(default="https://bsc-rpc.publicnode.com", description="A BNB Smart Chain JSON-RPC node that answers eth_getLogs")
@@ -89,14 +83,7 @@ class BotSettings(BaseSettings):
     def plans(cls, value: object) -> object:
         if not isinstance(value, str):
             return value
-        plans: list[Plan] = []
-        for written in value.split(","):
-            match = PLAN_RE.match(written.strip())
-            if match is None:
-                raise ValueError(f"a plan is id:days:price, not {written.strip()!r}")
-            stars = int(match["stars"]) if match["stars"] else None
-            plans.append(Plan(id=match["id"], days=int(match["days"]), price=Decimal(match["price"]), stars=stars))
-        return tuple(plans)
+        return tuple(Plan(id=plan.id, days=plan.days, price=plan.price, stars=plan.stars) for plan in parse_plans(value))
 
     @property
     def shop_open(self) -> bool:

@@ -40,6 +40,9 @@ class Method(StrEnum):
     EDIT_MESSAGE_TEXT = "editMessageText"
     ANSWER_CALLBACK_QUERY = "answerCallbackQuery"
     SEND_INVOICE = "sendInvoice"
+    SET_CHAT_MENU_BUTTON = "setChatMenuButton"
+    GET_MY_NAME = "getMyName"
+    SET_MY_NAME = "setMyName"
     ANSWER_PRE_CHECKOUT_QUERY = "answerPreCheckoutQuery"
 
 
@@ -110,6 +113,17 @@ class Telegram:
         """What Telegram shows of the bot before anyone writes to it."""
         await self.__call(Method.SET_MY_DESCRIPTION, json={"description": description})
         await self.__call(Method.SET_MY_SHORT_DESCRIPTION, json={"short_description": short_description})
+
+    async def set_menu_app(self, text: str, url: str) -> None:
+        """The button by the message field opens this page as the bot's Mini App, for everybody."""
+        await self.__call(Method.SET_CHAT_MENU_BUTTON, json={"menu_button": {"type": "web_app", "text": text, "web_app": {"url": url}}})
+
+    async def set_name(self, name: str) -> None:
+        """The bot's name as Telegram shows it, only when it differs: the change is rate-limited."""
+        now = await self.__call(Method.GET_MY_NAME)
+        if isinstance(now, dict) and now.get("name") == name:
+            return
+        await self.__call(Method.SET_MY_NAME, json={"name": name})
 
     async def get_updates(self, offset: int | None) -> list[Update]:
         """Waits for what was written to the bot; Telegram holds the request open until there is something."""

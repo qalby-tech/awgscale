@@ -52,6 +52,7 @@ COPY --from=adguard /opt/adguardhome/AdGuardHome /opt/adguardhome/AdGuardHome
 # (web/out) is not in the image: it is a directory mounted at /app/web.
 FROM python AS panel
 COPY panel/invite.html /app/invite.html
+COPY panel/shop.html /app/shop.html
 COPY panel/fonts /app/fonts
 
 FROM python AS service

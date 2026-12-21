@@ -1041,6 +1041,28 @@ def t_doh_api():
     ok(ask(NEW_PORT, "POST", "/api/doh/issue", {"name": "a"}, cookie=COOKIE, headers=CHANGE)[0] == 401, "сессия админа ключ не заменяет")
 
 
+def t_shop_page():
+    print("\n— страница магазина /shop/: открыта всем, в Telegram — мини-приложение")
+    ok(ask(NEW_PORT, "GET", "/shop/")[0] == 404, "без имени бота страницы нет")
+    shop, shop_port, _ = start([sys.executable, "-m", "awgscale.panel"], PANEL_SHOP_BOT="tut_bot", PANEL_SHOP_PLANS="1m:30:3:250,3m:90:8:650,12m:365:25:2000",
+                               PANEL_SHOP_FILE=os.path.join(REPO, "panel", "shop.html"))
+    try:
+        status, head, body = ask(shop_port, "GET", "/shop/")
+        page = body.decode() if isinstance(body, bytes) else str(body)
+        ok(status == 200 and "https://t.me/tut_bot?start=buy" in page and "__" not in page and "или 250 ⭐" in page and "−32%" in page and "От 2.1 USDT" in page,
+           "страница: ссылки в бота, тарифы из настройки, экономия, «от … в месяц»; заглушек не осталось", page[:300])
+        csp = head.get("Content-Security-Policy", "")
+        ok("frame-ancestors 'self' https://web.telegram.org" in csp and "X-Frame-Options" not in head and "connect-src 'none'" in csp,
+           "Telegram может показать её во фрейме; больше она никуда не ходит", head)
+        status, head, picture = ask(shop_port, "GET", "/shop/pictures/android.png")
+        ok(status == 200 and head.get("Content-Type") == "image/png" and picture[:4] == b"\x89PNG", "картинка шага отдаётся")
+        ok(all(ask(shop_port, "GET", path)[0] == 404 for path in ("/shop/pictures/x.png", "/shop/pictures/..%2Fsettings.py", "/shop/pictures/android.svg")),
+           "только картинки шагов, ничего вокруг")
+        ok(ask(shop_port, "GET", "/shop")[0] == 200, "и без косой черты в конце")
+    finally:
+        shop.terminate()
+
+
 def main():
     try:
         t_session()
@@ -1051,6 +1073,7 @@ def main():
         t_app()
         t_owner()
         t_doh_api()
+        t_shop_page()
         t_static()
         t_state_and_metrics()
         t_history()

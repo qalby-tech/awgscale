@@ -20,6 +20,16 @@ http:
       middlewares: [invite-rate, security]
       tls:
         certResolver: le
+    # The shop's public page and its pictures (also the bot's Telegram Mini App): nothing
+    # personal, nothing of the agent; open to everybody, rate-limited, framable by Telegram.
+    shop:
+      entryPoints: [panel]
+      rule: "Host(`__DOMAIN__`) && (Path(`/shop`) || Path(`/shop/`) || PathRegexp(`^/shop/pictures/[a-z]+\\.png$`))"
+      priority: 90
+      service: panel
+      middlewares: [shop-rate]
+      tls:
+        certResolver: le
     # Grafana (traffic history, the change journal): admin addresses only,
     # its own login on top. It serves itself under /grafana.
     grafana:
@@ -90,6 +100,11 @@ http:
         average: 20
         period: 1m
         burst: 20
+    shop-rate:
+      rateLimit:
+        average: 60
+        period: 1m
+        burst: 60
     doh-rate:
       rateLimit:
         average: 30

@@ -56,6 +56,9 @@ services:
       PANEL_WEB_DIR: /app/web
       PANEL_FONTS_DIR: /app/fonts
       PANEL_INVITE_FILE: /app/invite.html
+      # the shop's public page /shop/ (also the bot's Mini App): open while the bot's name is set
+      PANEL_SHOP_BOT: "${SHOP_BOT:-}"
+      PANEL_SHOP_PLANS: "${SHOP_PLANS:-}"
     # Loopback only — Traefik (host network) is the only way in.
     ports:
       - "127.0.0.1:8787:8787"
@@ -91,6 +94,7 @@ services:
       # the shop (smart-DNS codes for USDT on BNB Smart Chain): open only when the wallet is set
       BOT_SHOP_WALLET: "${SHOP_WALLET:-}"
       BOT_DOT_ZONE: "${DOT_ZONE:-}"
+      BOT_SHOP_PAGE: "${SHOP_BOT:+https://${DOMAIN}/shop/}"
       BOT_SHOP_PLANS: "${SHOP_PLANS:-1m:30:3:250,3m:90:8:650,12m:365:25:2000}"
     # measured: about 45 MB at rest
     mem_limit: 128m

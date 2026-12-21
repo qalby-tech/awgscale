@@ -263,6 +263,9 @@ class Shop:
         if text.startswith("/terms"):
             await self.__send(message.chat.id, TERMS)
             return
+        if text == "/start buy":                 # the page's "Подключить" leads here
+            await self.__plans(message.chat.id, None)
+            return
         if text and not text.startswith("/"):
             await self.__admin.notify(f"<b>Покупатель</b> <code>{message.from_user.id}</code>\n{escaped(text)}")
             await self.__send(message.chat.id, "Передано в поддержку — ответим здесь.", self.__menu_keyboard())

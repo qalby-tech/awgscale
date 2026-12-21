@@ -32,8 +32,11 @@ async def serve(settings: BotSettings) -> None:
     if settings.shop_open:
         try:
             await telegram.set_my_description(DESCRIPTION, SHORT_DESCRIPTION)
+            await telegram.set_name(settings.shop_name)
+            if settings.shop_page:
+                await telegram.set_menu_app("Открыть", settings.shop_page)
         except TelegramError as e:
-            log.warning("cannot set the bot's description: %s", e)
+            log.warning("cannot set the bot's profile: %s", e)
     scheduler = get_scheduler()
     # a look that could not start on time is made late, not skipped
     scheduler.add_job(get_watch().look, "interval", seconds=settings.watch_seconds, max_instances=1, coalesce=True, misfire_grace_time=None)
