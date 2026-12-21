@@ -13,7 +13,7 @@ from ipaddress import IPv4Address
 
 from dnslib import NS, QTYPE, RCODE, RR, SOA, TXT, A, DNSRecord
 
-TTL_SECONDS = 60
+TTL_SECONDS = 3600              # the codes' names point at this entry, which does not change
 CHALLENGE_TTL_SECONDS = 10
 CHALLENGE_LABEL = "_acme-challenge"
 HOSTMASTER = "hostmaster"

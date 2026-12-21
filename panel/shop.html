@@ -7,7 +7,6 @@
 <meta name="description" content="Банк — тут, ChatGPT — там. Сервисы, ушедшие из России, без VPN. От __FROM__ USDT в месяц.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:#0F172A;--card:#192134;--muted:#10192E;--fg:#FFFFFF;--soft:#CBD5E1;--dim:#94A3B8;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);--green:#22C55E;--green2:#4ADE80;--red:#DC2626}
 *{box-sizing:border-box}
@@ -161,6 +160,14 @@ body.in-telegram nav .links a:not(.cta){display:none}
       document.querySelectorAll('[data-guide]').forEach(function (guide) { guide.hidden = guide.dataset.guide !== tab.dataset.tab; });
     });
   });
+  // Telegram's script only inside Telegram (its Mini App passes #tgWebAppData), and never in the page's way
+  if (location.hash.indexOf('tgWebAppData') < 0 && location.search.indexOf('tgWebAppStartParam') < 0) return;
+  var script = document.createElement('script');
+  script.src = 'https://telegram.org/js/telegram-web-app.js';
+  script.async = true;
+  script.onload = inTelegram;
+  document.head.appendChild(script);
+  function inTelegram() {
   var app = window.Telegram && window.Telegram.WebApp;
   if (app && app.initData) {
     // inside Telegram: back to the bot's chat instead of a new page
@@ -170,6 +177,7 @@ body.in-telegram nav .links a:not(.cta){display:none}
     document.querySelectorAll('[data-buy],[data-bot]').forEach(function (link) {
       link.addEventListener('click', function (event) { event.preventDefault(); app.openTelegramLink(link.href); app.close(); });
     });
+  }
   }
 })();
 </script>

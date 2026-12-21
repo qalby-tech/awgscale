@@ -3,5 +3,6 @@
 !uv.lock
 !src
 !panel/invite.html
+!panel/shop.html
 !panel/fonts
 src/**/__pycache__

@@ -114,9 +114,11 @@ class Telegram:
         await self.__call(Method.SET_MY_DESCRIPTION, json={"description": description})
         await self.__call(Method.SET_MY_SHORT_DESCRIPTION, json={"short_description": short_description})
 
-    async def set_menu_app(self, text: str, url: str) -> None:
-        """The button by the message field opens this page as the bot's Mini App, for everybody."""
+    async def set_menu_app(self, text: str, url: str, keep_commands_for: int) -> None:
+        """The button by the message field opens this page as the bot's Mini App, for everybody but one chat
+        (the admin's), which keeps its menu of commands."""
         await self.__call(Method.SET_CHAT_MENU_BUTTON, json={"menu_button": {"type": "web_app", "text": text, "web_app": {"url": url}}})
+        await self.__call(Method.SET_CHAT_MENU_BUTTON, json={"chat_id": keep_commands_for, "menu_button": {"type": "commands"}})
 
     async def set_name(self, name: str) -> None:
         """The bot's name as Telegram shows it, only when it differs: the change is rate-limited."""

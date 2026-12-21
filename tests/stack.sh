@@ -51,9 +51,9 @@ trap cleanup EXIT
 context=$(printf 'FROM awgscale-bot:local\nCOPY . /context\n' | docker build -q -f - -t "$ID-context" "$HERE" 2>/dev/null) \
     && files=$(docker run --rm --network none --entrypoint sh "$ID-context" -c 'cd /context && find . -type f | sort'); built=$?
 docker rmi -f "$ID-context" >/dev/null 2>&1
-[ "$built" = 0 ] && grep -qx './pyproject.toml' <<<"$files" && grep -qx './uv.lock' <<<"$files" && grep -qx './panel/invite.html' <<<"$files" && grep -q '^./src/awgscale/watch/gate.py$' <<<"$files" \
-    && ! grep -vE '^\./(pyproject\.toml|uv\.lock|src/|panel/invite\.html$|panel/fonts/)' <<<"$files" | grep -q .
-ok $? "в сборку попадает только разрешённое: pyproject.toml, uv.lock, src, panel/invite.html, panel/fonts ($(grep -c . <<<"$files") файлов)"
+[ "$built" = 0 ] && grep -qx './pyproject.toml' <<<"$files" && grep -qx './uv.lock' <<<"$files" && grep -qx './panel/invite.html' <<<"$files" && grep -qx './panel/shop.html' <<<"$files" && grep -q '^./src/awgscale/watch/gate.py$' <<<"$files" \
+    && ! grep -vE '^\./(pyproject\.toml|uv\.lock|src/|panel/invite\.html$|panel/shop\.html$|panel/fonts/)' <<<"$files" | grep -q .
+ok $? "в сборку попадает только разрешённое: pyproject.toml, uv.lock, src, panel/invite.html, panel/shop.html, panel/fonts ($(grep -c . <<<"$files") файлов)"
 ! grep -qE '(^|/)\.env|bot-token|admin-id|\.password|^\./clients/|\.key$|\.pem$|ssh_config' <<<"$files"; ok $? "в сборке нет .env, panel/.bot-token, bot/admin-id, паролей и ключей"
 for image in agent watch tunnel; do docker run --rm --network none --entrypoint iptables "awgscale-$image:local" --version; done | sort -u > "$O/iptables.versions"
 [ "$(grep -c 'iptables v' "$O/iptables.versions")" = 1 ]; ok $? "iptables в образах agent, watch и tunnel один и тот же: $(head -1 "$O/iptables.versions")"

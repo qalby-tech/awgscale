@@ -254,7 +254,6 @@ sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|; $dot_strip; s|__DOTZONE_R
 # the codes' zone (DOT_ZONE) is delegated to this entry alone: the name it is delegated to answers its NS and SOA
 DOT_NAMESERVER="${DOT_NAMESERVER:-${GEODNS_NAMESERVERS%% *}}"
 if [ -n "${DOT_ZONE:-}" ] && [ -z "${GEODNS_NAMESERVERS:-}" ]; then echo "DOT_ZONE needs geo DNS on this entry (GEODNS_NAMESERVERS): its responder answers the zone" >&2; exit 1; fi
-"${SSH[@]}" entry "rm -rf $R/traefik/secrets"
 # the bot's token and the stack's .env: written only when they differ from what is there
 has bot && "${SSH[@]}" entry "umask 077; cat > $R/bot/token.next; if cmp -s $R/bot/token.next $R/bot/token; then rm -f $R/bot/token.next; else cat $R/bot/token.next > $R/bot/token; rm -f $R/bot/token.next; fi" < "$HERE/panel/.bot-token"
 admin_id=

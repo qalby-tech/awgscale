@@ -698,18 +698,43 @@ def t_dot():
     ok(certificate.context is not None and oct(os.stat(settings.dot_key_file).st_mode & 0o777) == "0o600", "сертификат зоны прочитан из хранилища Traefik, ключ — только владельцу")
     server = DotServer(settings, admission, Gate(settings, sites, Upstream(settings)), certificate)
 
-    async def ask(name, server_name, ip="203.0.113.91"):
+    async def ask(name, server_name, ip="203.0.113.91", queries=1):
+        """As Traefik passes a phone's connection: the PROXY header and the ClientHello in one write."""
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
-        writer.write(proxy_v2(ip))
-        await writer.drain()
-        client = ssl.create_default_context(cafile=cert)
-        try:
-            await writer.start_tls(client, server_hostname=server_name)
-            message = query(name)
-            writer.write(struct.pack("!H", len(message)) + message)
+        incoming = ssl.MemoryBIO()
+        outgoing = ssl.MemoryBIO()
+        tls = ssl.create_default_context(cafile=cert).wrap_bio(incoming, outgoing, server_hostname=server_name)
+
+        async def pump(first=b""):
+            writer.write(first + outgoing.read())
             await writer.drain()
-            length = struct.unpack("!H", await asyncio.wait_for(reader.readexactly(2), 5))[0]
-            return answers(await reader.readexactly(length))
+            data = await asyncio.wait_for(reader.read(65536), 5)
+            if not data:
+                raise asyncio.IncompleteReadError(b"", None)
+            incoming.write(data)
+        try:
+            try:
+                tls.do_handshake()
+            except ssl.SSLWantReadError:
+                await pump(proxy_v2(ip))
+            while True:
+                try:
+                    tls.do_handshake()
+                    break
+                except ssl.SSLWantReadError:
+                    await pump()
+            seen = []
+            for _ in range(queries):
+                message = query(name)
+                tls.write(struct.pack("!H", len(message)) + message)
+                got = b""
+                while len(got) < 2 or len(got) < 2 + struct.unpack("!H", got[:2])[0]:
+                    try:
+                        got += tls.read(65536)
+                    except ssl.SSLWantReadError:
+                        await pump()
+                seen.append(answers(got[2:]))
+            return seen[0] if queries == 1 else seen
         except (OSError, asyncio.IncompleteReadError, ssl.SSLError, TimeoutError):
             return None
         finally:
@@ -725,11 +750,13 @@ def t_dot():
             "closed": await ask("site.example", host_name("code-shut", "dot.test")),
             "unknown": await ask("site.example", "00000000000000000000.dot.test"),
             "other zone": await ask("site.example", host_name("Code-Shop_1", "dot.other")),
+            "two": await ask("site.example", host_name("Code-Shop_1", "dot.test"), queries=2),
         }
         task.cancel()
         return seen
     seen = asyncio.run(run_all())
-    ok(seen["listed"] == [PROXY_IP] and seen["upper"] == [PROXY_IP], "своё имя (и в верхнем регистре): имя из списка — адрес прокси", seen)
+    ok(seen["listed"] == [PROXY_IP] and seen["upper"] == [PROXY_IP], "своё имя (и в верхнем регистре): имя из списка — адрес прокси; заголовок PROXY и TLS одним куском, как шлёт Traefik", seen)
+    ok(seen["two"] == [[PROXY_IP], [PROXY_IP]], "несколько запросов на одном соединении", seen)
     ok(seen["plain"] == ["198.51.100.7"], "имя не из списка — ответ блокировщика, как везде", seen)
     ok(seen["closed"] not in (None, [PROXY_IP]), "закрытый код по DoT: простые ответы, без прокси", seen)
     ok(seen["unknown"] is None and seen["other zone"] is None, "незнакомая метка и чужая зона — соединение закрыто без ответа", seen)

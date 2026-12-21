@@ -29,6 +29,7 @@ PROXY_HEADER_TIMEOUT = 5.0
 HANDSHAKE_TIMEOUT = 10.0
 IDLE_TIMEOUT = 60.0                      # RFC 7766: an idle connection is closed by the server
 LENGTH_BYTES = 2
+READ_CHUNK_BYTES = 65536
 EXPIRY_WARNING_DAYS = 14
 
 
@@ -87,6 +88,61 @@ class Certificate:
             log.error("DNS-over-TLS: the certificate ends in %d days (Traefik renews it; is the Cloudflare token still good?)", left.days)
 
 
+class TlsChannel:
+    """TLS over a connection that has already been read from (the PROXY header): the bytes after the header are
+    in the reader's buffer, and they are fed, with everything that follows, through memory to the TLS object.
+    asyncio's own start_tls would lose them, and Traefik sends the header and the ClientHello in one piece."""
+
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, context: ssl.SSLContext) -> None:
+        self.__reader = reader
+        self.__writer = writer
+        self.__incoming = ssl.MemoryBIO()
+        self.__outgoing = ssl.MemoryBIO()
+        self.__tls = context.wrap_bio(self.__incoming, self.__outgoing, server_side=True)
+
+    @property
+    def tls(self) -> ssl.SSLObject:
+        return self.__tls
+
+    async def __flush(self) -> None:
+        data = self.__outgoing.read()
+        if data:
+            self.__writer.write(data)
+            await self.__writer.drain()
+
+    async def __fill(self, timeout: float) -> None:
+        data = await asyncio.wait_for(self.__reader.read(READ_CHUNK_BYTES), timeout)
+        if not data:
+            raise asyncio.IncompleteReadError(b"", None)
+        self.__incoming.write(data)
+
+    async def handshake(self) -> None:
+        while True:
+            try:
+                self.__tls.do_handshake()
+                await self.__flush()
+                return
+            except ssl.SSLWantReadError:
+                await self.__flush()
+                await self.__fill(HANDSHAKE_TIMEOUT)
+
+    async def read_exactly(self, size: int, timeout: float) -> bytes:
+        data = b""
+        while len(data) < size:
+            try:
+                data += self.__tls.read(size - len(data))
+            except ssl.SSLWantReadError:
+                await self.__flush()
+                await self.__fill(timeout)
+            except ssl.SSLZeroReturnError:
+                raise asyncio.IncompleteReadError(data, size) from None
+        return data
+
+    async def write(self, data: bytes) -> None:
+        self.__tls.write(data)
+        await self.__flush()
+
+
 class DotServer:
     def __init__(self, settings: DnsgateSettings, admission: Admission, gate: Gate, certificate: Certificate) -> None:
         self.__settings = settings
@@ -95,20 +151,18 @@ class DotServer:
         self.__certificate = certificate
         self.__slots = asyncio.Semaphore(settings.dot_connections)
 
-    async def __queries(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, ip: str, code: str) -> None:
+    async def __queries(self, channel: TlsChannel, ip: str, code: str) -> None:
         """Length-prefixed DNS messages, one after another, until the client is done or idle."""
         while True:
-            head = await asyncio.wait_for(reader.readexactly(LENGTH_BYTES), IDLE_TIMEOUT)
-            (length,) = struct.unpack("!H", head)
+            (length,) = struct.unpack("!H", await channel.read_exactly(LENGTH_BYTES, IDLE_TIMEOUT))
             if not 0 < length <= MAX_MESSAGE_BYTES:
                 return
-            message = await asyncio.wait_for(reader.readexactly(length), IDLE_TIMEOUT)
+            message = await channel.read_exactly(length, IDLE_TIMEOUT)
             admit = self.__admission.admit(ip, code)
             if admit is Admit.REFUSED:
                 return
             reply = await self.__gate.resolve(message, through_proxy=admit is Admit.FULL)
-            writer.write(struct.pack("!H", len(reply)) + reply)
-            await writer.drain()
+            await channel.write(struct.pack("!H", len(reply)) + reply)
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         async with self.__slots:
@@ -117,11 +171,12 @@ class DotServer:
                 context = self.__certificate.context
                 if not ip or context is None:
                     return
-                await asyncio.wait_for(writer.start_tls(context), HANDSHAKE_TIMEOUT)
-                code = self.__admission.code_of_host(self.__certificate.server_name(writer.get_extra_info("ssl_object")))
+                channel = TlsChannel(reader, writer, context)
+                await channel.handshake()
+                code = self.__admission.code_of_host(self.__certificate.server_name(channel.tls))
                 if code is None:
                     return
-                await self.__queries(reader, writer, ip, code)
+                await self.__queries(channel, ip, code)
             except (OSError, asyncio.IncompleteReadError, TimeoutError, ssl.SSLError, struct.error, ValueError):
                 pass
             finally:

@@ -29,18 +29,24 @@ async def serve(settings: GeodnsSettings) -> None:
     await service.refresh()
     scheduler.add_job(service.refresh, "interval", seconds=settings.refresh_seconds, max_instances=1, coalesce=True)
     scheduler.add_job(service.check, "interval", seconds=settings.check_seconds, max_instances=1, coalesce=True)
-    door = None
     if settings.own_zone:
-        # Traefik's ACME DNS-01 values for the own zone's wildcard come in here (loopback only)
-        door = uvicorn.Server(uvicorn.Config(challenge_app, host=LOOPBACK, port=settings.challenge_port, access_log=False, log_config=None))
+        # Traefik's ACME DNS-01 values for the own zone's wildcard come in here (loopback only). Optional:
+        # a door that cannot open is said, and the users' name is answered all the same.
+        asyncio.create_task(open_door(settings))
     try:
-        if door is not None:
-            await door.serve()
-        else:
-            await asyncio.Event().wait()
+        await asyncio.Event().wait()
     finally:
         scheduler.shutdown(wait=False)
         await service.stop()
+
+
+async def open_door(settings: GeodnsSettings) -> None:
+    door = uvicorn.Server(uvicorn.Config(challenge_app, host=LOOPBACK, port=settings.challenge_port, access_log=False, log_config=None))
+    door.install_signal_handlers = lambda: None        # SIGTERM is the process's, not the door's
+    try:
+        await door.serve()
+    except (OSError, SystemExit) as e:
+        log.error("the ACME door on %s:%s cannot open (%s): the codes' certificate will not renew", LOOPBACK, settings.challenge_port, e)
 
 
 def stopped(signal_number: int, frame: FrameType | None) -> None:

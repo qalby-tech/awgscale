@@ -34,7 +34,7 @@ async def serve(settings: BotSettings) -> None:
             await telegram.set_my_description(DESCRIPTION, SHORT_DESCRIPTION)
             await telegram.set_name(settings.shop_name)
             if settings.shop_page:
-                await telegram.set_menu_app("Открыть", settings.shop_page)
+                await telegram.set_menu_app("Открыть", settings.shop_page, settings.admin_id)
         except TelegramError as e:
             log.warning("cannot set the bot's profile: %s", e)
     scheduler = get_scheduler()
