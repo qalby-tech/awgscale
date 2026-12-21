@@ -29,6 +29,7 @@ class DnsgateSettings(BaseSettings):
     port: int = Field(default=8053, ge=1, le=65535, description="Port of the DoH listener")
     sni_port: int = Field(default=8445, ge=1, le=65535, description="Port of the SNI proxy")
     save_seconds: float = Field(default=30, gt=0, description="Seconds between two saves of the admissions")
+    usage_days: int = Field(default=90, ge=1, le=400, description="For how many days each device's use by day is kept")
 
     @field_validator("static_allow", mode="before")
     @classmethod

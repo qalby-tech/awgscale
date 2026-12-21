@@ -413,8 +413,9 @@ def t_state():
 
     def shape(st):
         return (sorted(st), sorted({type(v).__name__ for v in st["allowed"].values()}), sorted({k: type(v).__name__ for d in st["seen"].values() for k, v in d.items()}.items()))
-    expected = (["allowed", "saved", "seen"], ["float"], [("ip", "str"), ("last", "int"), ("queries", "int")])
-    ok(shape(json.load(open(path))) == expected, "файл состояния всё того же вида: агент читает его как раньше", shape(json.load(open(path))))
+    expected = (["allowed", "owners", "saved", "seen"], ["float"],
+                [("days", "dict"), ("down", "int"), ("ip", "str"), ("ips", "dict"), ("last", "int"), ("queries", "int"), ("up", "int")])
+    ok(shape(json.load(open(path))) == expected, "файл состояния того же вида, с новыми полями рядом: агент читает его как раньше", shape(json.load(open(path))))
     write_tokens({"code-tv": "tv_kitchen", "code-pad": "pad"})
 
 
@@ -495,6 +496,7 @@ def t_parts():
     admission.admit("203.0.113.2", "code-pad")
     asyncio.run(admission.save_state())
     again = Admission(settings, clock=lambda: now[0])
+    again.load_codes()
     again.load_state()
     ok(again.proxy_admits("203.0.113.2") and not again.proxy_admits("203.0.113.1"), "сохранённое состояние: действующий приём восстановлен, истёкший — нет")
     with open(settings.state_file, "w") as f:
@@ -582,6 +584,74 @@ def t_switch_over():
     __import__("logging").disable(0)
 
 
+def t_shop_codes():
+    print("\n— коды магазина: закрытый, истёкший, предел адресов, счётчики по дням")
+    from awgscale.dnsgate.admission import Admission
+    from awgscale.dnsgate.settings import DnsgateSettings
+    data = os.path.join(TMP, "shop-data")
+    os.makedirs(data)
+    tokens = os.path.join(data, "dns-tokens.json")
+    start = datetime.datetime(2027, 1, 1, 12, tzinfo=datetime.UTC)
+    codes = {
+        "c-open": {"name": "open", "created": 1},
+        "c-closed": {"name": "shut", "created": 1, "closed": True},
+        "c-dated": {"name": "dated", "created": 1, "expires": (start + datetime.timedelta(hours=1)).isoformat()},
+        "c-two": {"name": "two", "created": 1, "ip_limit": 2},
+        "c-bad": {"name": "bad", "created": 1, "ip_limit": "many"},
+    }
+    with open(tokens, "w") as f:
+        json.dump({"tokens": codes}, f)
+    settings = DnsgateSettings(proxy_ip=PROXY_IP, tokens_file=tokens, data_dir=data, allow_hours=6, usage_days=2)
+    now = [start]
+    admission = Admission(settings, clock=lambda: now[0])
+    admission.load_codes()
+    ok(admission.admit("198.51.100.1", "c-open") and not admission.admit("198.51.100.2", "c-closed") and not admission.proxy_admits("198.51.100.2"),
+       "закрытый код — отказ, как чужому, и прокси его адрес не пускает")
+    ok(not admission.admit("198.51.100.3", "c-bad"), "код, что не подходит по виду, пропущен — отказ, остальные коды на месте")
+    ok(admission.admit("198.51.100.4", "c-dated") and admission.proxy_admits("198.51.100.4"), "код со сроком до конца срока — работает")
+    now[0] += datetime.timedelta(hours=1)
+    ok(not admission.admit("198.51.100.4", "c-dated") and not admission.proxy_admits("198.51.100.4"),
+       "срок вышел — отказ, и прокси сразу перестаёт пускать адрес, который он допустил")
+    first = admission.admit("203.0.113.71", "c-two")
+    second = admission.admit("203.0.113.72", "c-two")
+    third = admission.admit("203.0.113.73", "c-two")
+    again = admission.admit("203.0.113.71", "c-two")
+    ok(first and second and not third and again, "предел в 2 адреса: третий адрес — отказ, уже знакомые — работают", (first, second, third, again))
+    now[0] += datetime.timedelta(hours=6, minutes=1)
+    ok(admission.admit("203.0.113.73", "c-two"), "предел считается в окне допуска: через 6 часов место освобождается")
+    admission.carried("198.51.100.1", 1000, 0)
+    admission.carried("198.51.100.1", 0, 5000)
+    admission.carried("192.0.2.200", 7, 7)
+
+    # the code is closed by the agent: the next read of the file takes the proxy admission away at once
+    codes["c-open"]["closed"] = True
+    with open(tokens, "w") as f:
+        json.dump({"tokens": codes}, f)
+    admission.load_codes()
+    ok(not admission.proxy_admits("198.51.100.1"), "код закрыли — прокси перестаёт пускать его адрес сразу, не через 6 часов")
+    asyncio.run(admission.save_state())
+    state = json.load(open(settings.state_file))
+    opened_one = state["seen"].get("open", {})
+    ok(opened_one.get("queries") == 1 and opened_one.get("up") == 1000 and opened_one.get("down") == 5000,
+       "закрытый код не забыт: запросы и байты прокси остались", opened_one)
+    day = start.date().isoformat()
+    ok(state["seen"]["open"]["days"].get(day) == {"queries": 1, "up": 1000, "down": 5000}, "использование по дням (UTC)", state["seen"]["open"]["days"])
+    ok(sorted(state["seen"]["two"]["ips"]) == ["203.0.113.73"], "адреса кода — только те, что в окне допуска", state["seen"]["two"]["ips"])
+    now[0] += datetime.timedelta(days=3)
+    asyncio.run(admission.save_state())
+    state = json.load(open(settings.state_file))
+    ok(state["seen"]["open"]["days"] == {} and state["seen"]["open"]["queries"] == 1, "дни старше usage_days забываются, итог остаётся", state["seen"]["open"])
+
+    # a state file written by the gate before owners and counters were kept still loads
+    with open(settings.state_file, "w") as f:
+        json.dump({"allowed": {"198.51.100.9": (now[0] + datetime.timedelta(hours=1)).timestamp()},
+                   "seen": {"two": {"ip": "198.51.100.9", "last": 1, "queries": 4}}, "saved": 1}, f)
+    old = Admission(settings, clock=lambda: now[0])
+    old.load_codes()
+    old.load_state()
+    ok(old.proxy_admits("198.51.100.9"), "старый файл состояния (без владельцев) читается: приём действует до своего срока")
+
+
 def main():
     try:
         ok(start_new(), "шлюз запущен")
@@ -591,6 +661,7 @@ def main():
         t_state()
         t_same_functions()
         t_parts()
+        t_shop_codes()
         t_switch_over()
     finally:
         if NEW and NEW.poll() is None:

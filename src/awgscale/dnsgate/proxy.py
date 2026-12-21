@@ -31,11 +31,16 @@ def _close(writer: asyncio.StreamWriter | None) -> None:
         pass
 
 
-async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+def _uncounted(_carried: int) -> None:
+    return None
+
+
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, count: Callable[[int], None] = _uncounted) -> None:
     try:
         while data := await reader.read(PIPE_CHUNK_BYTES):
             writer.write(data)
             await writer.drain()
+            count(len(data))
     except (OSError, asyncio.IncompleteReadError):
         pass
     finally:
@@ -80,7 +85,11 @@ class SniProxy:
             site_reader, site_writer = await asyncio.wait_for(self.__connect(str(addresses[0]), HTTPS_PORT), CONNECT_TIMEOUT)
             site_writer.write(hello)
             await site_writer.drain()
-            await asyncio.gather(_pipe(reader, site_writer), _pipe(site_reader, writer))
+            self.__admission.carried(ip, len(hello), 0)
+            await asyncio.gather(
+                _pipe(reader, site_writer, lambda carried: self.__admission.carried(ip, carried, 0)),
+                _pipe(site_reader, writer, lambda carried: self.__admission.carried(ip, 0, carried)),
+            )
         except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, struct.error, IndexError):
             pass
         finally:
