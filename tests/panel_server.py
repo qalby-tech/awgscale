@@ -1051,6 +1051,7 @@ def t_shop_page():
         page = body.decode() if isinstance(body, bytes) else str(body)
         ok(status == 200 and "https://t.me/tut_bot?start=buy" in page and "__" not in page and "или 250 ⭐" in page and "−32%" in page and "От 2.1 USDT" in page,
            "страница: ссылки в бота, тарифы из настройки, экономия, «от … в месяц»; заглушек не осталось", page[:300])
+        ok("[hidden]{display:none!important}" in page and "height:auto" in page, "вкладки прячут чужие инструкции, картинки не вытянуты")
         csp = head.get("Content-Security-Policy", "")
         ok("frame-ancestors 'self' https://web.telegram.org" in csp and "X-Frame-Options" not in head and "connect-src 'none'" in csp,
            "Telegram может показать её во фрейме; больше она никуда не ходит", head)
