@@ -962,7 +962,7 @@ class ChainHandler(BaseHTTPRequestHandler):
 
 CHAIN_SERVER = QuietServer(("127.0.0.1", 0), ChainHandler)
 threading.Thread(target=CHAIN_SERVER.serve_forever, daemon=True).start()
-WALLET = "0x69f42201EF31e1888f0149AA9CcD697F238cd472"
+WALLET = "0x1111111111111111111111111111111111111111"
 USDT = "0x55d398326f99059fF775485246999027B3197955"
 TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 
@@ -1069,6 +1069,9 @@ def t_shop():
     ok(pays == [{"order": "st4rs000", "tx": "stxABC123", "log_index": 0, "ip_limit": 3, "amount": 250}], "оплата звёздами: заказ оплачен номером платежа Telegram", pays)
     ok([c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == STRANGER] == ["<b>Оплачено</b>\nДо: 31.01.2027\nСсылка: <code>https://vpn.example/dns-query/tok-stars</code>"]
        and any("250 ⭐" in c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == ADMIN), "покупателю — ссылка, админу — продажа за звёзды")
+    AG.asked.clear()
+    ok(bot.say("/paid st4rs000 stxABC123", sender=ADMIN)[-1]["text"] == "Готово."
+       and [decode(a[1])["tx"] for a in AG.commands() if a[0] == "shop-pay"] == ["stxABC123"], "/paid заказ номер-платежа: оплату звёздами, по которой код не выдан, можно засчитать вручную")
     ok(bot.say("/terms", sender=STRANGER, chat=STRANGER)[-1]["text"].startswith("<b>Условия</b>")
        and bot.say("/paysupport", sender=STRANGER, chat=STRANGER)[-1]["text"].startswith("<b>Помощь с оплатой</b>"), "/terms и /paysupport, как Telegram требует для оплаты звёздами")
 

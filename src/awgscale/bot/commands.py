@@ -88,7 +88,8 @@ SHOP_MENU = [
 PAID_RE = re.compile(
     r"""
     ^(?P<order>[a-z0-9]{8})\s+          # k3x9q2w8
-    (?P<tx>0x[0-9a-fA-F]{64})\Z        # 0x5c50…2060
+    (?P<tx>0x[0-9a-fA-F]{64}            # 0x5c50…2060   a transfer on the chain
+    |[A-Za-z0-9_.:-]{1,128})\Z         # stxABC123     or Telegram's charge id of a Stars payment
     """,
     re.VERBOSE,
 )
@@ -199,7 +200,8 @@ class Commands:
         if asked is None:
             await self.__answer(message, "Так: /paid заказ транзакция")
             return
-        await self.__answer(message, await self.__shop.credit(asked["order"], asked["tx"].lower()))
+        tx = asked["tx"].lower() if asked["tx"].startswith("0x") else asked["tx"]
+        await self.__answer(message, await self.__shop.credit(asked["order"], tx))
 
     async def __status(self, message: Message, arguments: str) -> None:
         try:

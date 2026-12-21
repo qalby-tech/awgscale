@@ -83,6 +83,8 @@ class PaymentMethod(StrEnum):
 
 
 STARS_CURRENCY = "XTR"
+CHAIN_PREFIX = "0x"
+UNCONFIRMED_WAIT = 600.0            # seconds a transfer may stay unconfirmed by the second node before the admin is told
 STARS = "⭐"
 QR_NAME = "wallet.png"
 
@@ -193,6 +195,8 @@ class Shop:
         self.__agent = agent
         self.__chain = chain
         self.__recent: dict[int, deque[float]] = {}
+        self.__unconfirmed: dict[str, float] = {}          # transfer → when the second node first did not confirm it
+        self.__told: set[str] = set()                      # transfers the admin was told about
 
     # ── who may ask how often ────────────────────────────────────────────────
 
@@ -500,7 +504,10 @@ class Shop:
                                                               "ip_limit": self.__settings.shop_ip_limit, "amount": amount}))
         except AgentError as e:
             log.warning("the order %s is paid but the agent says no: %s", order["id"], e.reason("?"))
-            await self.__admin.notify(f"Магазин: заказ <code>{order['id']}</code> оплачен, но код не выдан: {escaped(e.reason('ошибка'))}")
+            await self.__admin.notify(
+                f"Магазин: заказ <code>{order['id']}</code> оплачен ({shown}), но код не выдан: {escaped(e.reason('ошибка'))}\n"
+                f"Засчитать ещё раз: <code>/paid {order['id']} {escaped(tx)}</code>"
+            )
             return False
         if paid.get("already"):
             return True
@@ -547,9 +554,19 @@ class Shop:
                     if order is None or transfer.block < int(order["start_block"]):
                         continue
                     if not await self.__chain.confirmed(transfer):
-                        # the second node does not see it (yet): nothing counts, and this block is looked at again
-                        log.warning("the transfer %s for order %s is not confirmed by the second node", transfer.tx, order["id"])
-                        return
+                        key = f"{transfer.tx}:{transfer.log_index}"
+                        since = self.__unconfirmed.setdefault(key, time.monotonic())
+                        if time.monotonic() - since < UNCONFIRMED_WAIT:
+                            # not seen there (yet): nothing counts, and this block is looked at again
+                            log.warning("the transfer %s for order %s is not confirmed by the second node", transfer.tx, order["id"])
+                            return
+                        if key not in self.__told:
+                            self.__told.add(key)
+                            await self.__admin.notify(
+                                f"Магазин: перевод для заказа <code>{order['id']}</code> не подтверждает второй узел уже 10 минут. "
+                                f"Проверьте в обозревателе сети и засчитайте вручную: <code>/paid {order['id']} {transfer.tx}</code>"
+                            )
+                        continue
                     if await self.__paid(order, transfer.tx, transfer.log_index, transfer.amount, await self.__usdt(transfer.amount)):
                         del by_amount[transfer.amount]
                 await self.__agent.ask("shop-scanned", packed({"block": upto}))
@@ -563,7 +580,17 @@ class Shop:
         return f"{token_amount(units, await self.__chain.decimals())} USDT"
 
     async def credit(self, order_id: str, tx: str) -> str:
-        """The admin's /paid: an order paid by a transfer the look did not match (a wrong amount, say)."""
+        """The admin's /paid: an order paid by a transfer the look did not match (a wrong amount, say),
+        or a Stars payment whose code was not issued (tx: Telegram's charge id)."""
+        if not tx.startswith(CHAIN_PREFIX):
+            try:
+                order = await self.__order_of(order_id)
+            except AgentError as e:
+                return escaped(e.reason("ошибка"))
+            if order is None or order.get("method") != PaymentMethod.STARS:
+                return "Нет такого заказа за звёзды (или он старше недели)."
+            paid = await self.__paid(order, tx, 0, int(order["amount"]), f"{order['amount']} {STARS}")
+            return "Готово." if paid else "Агент отказал — подробности выше."
         try:
             transfers = await self.__chain.receipt(tx)
         except ChainError as e:

@@ -25,7 +25,7 @@ PLAN_RE = re.compile(
     """,
     re.VERBOSE,
 )
-# an address on the chain:   0x69f42201EF31e1888f0149AA9CcD697F238cd472
+# an address on the chain:   0x1111111111111111111111111111111111111111
 CHAIN_ADDRESS_RE = re.compile(
     r"""
     ^0x[0-9a-fA-F]{40}\Z
