@@ -1010,8 +1010,8 @@ def t_shop():
        "оплата USDT: QR-код адреса картинкой, текст под ней, «Как оплатить» и «Отменить»")
     ok(asked == {"customer": STRANGER, "plan": "1m", "days": 30, "price": 3 * 10**18, "step": 10**14, "start_block": 1100, "due_minutes": 30},
        "заказ: покупатель, тариф, цена в единицах токена (18 знаков из контракта), блок сети", asked)
-    ok("Сумма: <code>3.0137</code>" in text and f"Адрес: <code>{WALLET}</code>" in text and "BNB Smart Chain (BEP-20)" in text and "До: 16:30" in text
-       and text.endswith("Дойти должно ровно столько. Комиссию добавьте сверху."), "экран оплаты: точная сумма, адрес, сеть, время по Москве", text)
+    ok("Сумма: <code>3.0137</code>" in text and f"Адрес: <code>{WALLET}</code>" in text and "BNB Smart Chain (BEP-20)" in text and 'До: <tg-time unix="1798810200" format="t">16:30 МСК</tg-time>' in text
+       and text.endswith("Дойти должно ровно столько. Комиссию добавьте сверху."), "экран оплаты: точная сумма, адрес, сеть, время — по часам покупателя (в старом Telegram — МСК)", text)
 
     print("\n— оплата находится в сети")
     order = {"id": "k3x9q2w8", "customer": STRANGER, "plan": "1m", "amount": str(3 * 10**18 + 137 * 10**14), "start_block": 1050, "state": "pending"}
@@ -1030,7 +1030,7 @@ def t_shop():
     ok(marks == [{"block": 1085}], "просмотрено до блока сети минус 15 подтверждений", marks)
     buyer = [c for c in TG.sent("sendMessage") if c["chat_id"] == STRANGER]
     admin = [c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == ADMIN]
-    ok(len(buyer) == 1 and buyer[0]["text"] == "<b>Оплачено</b>\nДо: 31.01.2027\nСсылка: <code>https://vpn.example/dns-query/tok-bought</code>",
+    ok(len(buyer) == 1 and buyer[0]["text"] == "<b>Оплачено</b>\nДо: <tg-time unix=\"1801396800\" format=\"d\">31.01.2027</tg-time>\nСсылка: <code>https://vpn.example/dns-query/tok-bought</code>",
        "покупателю: оплачено, срок, ссылка", buyer)
     ok(len(admin) == 1 and admin[0].startswith("Магазин: продажа — 1m, 3.0137 USDT") and str(STRANGER) in admin[0], "админу: продажа", admin)
     CHAIN.down = True
@@ -1072,7 +1072,7 @@ def t_shop():
     run(bot.commands.on_message(Message.model_validate(paid)))
     pays = [decode(a[1]) for a in AG.commands() if a[0] == "shop-pay"]
     ok(pays == [{"order": "st4rs000", "tx": "stxABC123", "log_index": 0, "ip_limit": 3, "amount": 250}], "оплата звёздами: заказ оплачен номером платежа Telegram", pays)
-    ok([c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == STRANGER] == ["<b>Оплачено</b>\nДо: 31.01.2027\nСсылка: <code>https://vpn.example/dns-query/tok-stars</code>"]
+    ok([c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == STRANGER] == ["<b>Оплачено</b>\nДо: <tg-time unix=\"1801396800\" format=\"d\">31.01.2027</tg-time>\nСсылка: <code>https://vpn.example/dns-query/tok-stars</code>"]
        and any("250 ⭐" in c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == ADMIN), "покупателю — ссылка, админу — продажа за звёзды")
     AG.asked.clear()
     ok(bot.say("/paid st4rs000 stxABC123", sender=ADMIN)[-1]["text"] == "Готово."
@@ -1088,7 +1088,7 @@ def t_shop():
     ]}
     sent = bot.press("s:l", sender=STRANGER, chat=STRANGER)
     texts = [c["text"] for c in sent if c["method"] == "sendMessage"]
-    ok(texts == ["<b>Ссылка 1</b>\nСтатус: Активна\nДо: 31.01.2027\nЗапросы: 12\n<code>https://vpn.example/dns-query/tok-bought</code>"],
+    ok(texts == ["<b>Ссылка 1</b>\nСтатус: Активна\nДо: <tg-time unix=\"1801396800\" format=\"d\">31.01.2027</tg-time>\nЗапросы: 12\n<code>https://vpn.example/dns-query/tok-bought</code>"],
        "только свои ссылки магазина: чужие и админские не показываются", texts)
     buttons = [b["callback_data"] for row in sent[-1]["reply_markup"]["inline_keyboard"] for b in row]
     ok(buttons == [f"s:n:tg{STRANGER}_k3x9q2w8", f"s:e:tg{STRANGER}_k3x9q2w8"], "у ссылки: Настроить, Продлить", buttons)

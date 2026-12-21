@@ -44,8 +44,9 @@ PICTURES = Path(__file__).parent / "pictures"
 CAPTION_LIMIT = 1024
 PROFILE_NAME = "tut-i-tam.mobileconfig"
 PROFILE_TYPE = "com.apple.dnsSettings.managed"
-WHEN_FORMAT = "%d.%m.%Y %H:%M"
+TIME_FORMAT = "%H:%M"
 DAY_FORMAT = "%d.%m.%Y"
+MOSCOW_OFFSET = 3
 FAILED = "Не получилось. Попробуйте позже."
 TERMS = (
     "<b>Условия</b>\n"
@@ -220,6 +221,20 @@ class Shop:
 
     def __local(self, moment: datetime) -> datetime:
         return moment.astimezone(self.__settings.local_zone)
+
+    def __zone_name(self) -> str:
+        """The server's zone in words, for what a Telegram too old for tg-time shows."""
+        hours = self.__settings.report_utc_offset
+        return "МСК" if hours == MOSCOW_OFFSET else f"UTC{hours:+d}"
+
+    def __time(self, moment: datetime) -> str:
+        """The time on the reader's own clock: Telegram fills it in by their zone (the bot is never told it)."""
+        shown = f"{self.__local(moment).strftime(TIME_FORMAT)} {self.__zone_name()}"
+        return f'<tg-time unix="{int(moment.timestamp())}" format="t">{shown}</tg-time>'
+
+    def __day(self, moment: datetime) -> str:
+        """The day on the reader's own calendar, as __time."""
+        return f'<tg-time unix="{int(moment.timestamp())}" format="d">{self.__local(moment).strftime(DAY_FORMAT)}</tg-time>'
 
     def __url(self, token: str) -> str:
         return f"https://{self.__settings.domain}/dns-query/{token}"
@@ -426,7 +441,7 @@ class Shop:
         except AgentError as e:
             await self.__send(chat, sentence(escaped(e.reason(FAILED))))
             return
-        due = self.__local(datetime.fromisoformat(order["due_at"])).strftime("%H:%M")
+        due = self.__time(datetime.fromisoformat(order["due_at"]))
         text = (
             "<b>Оплата</b>\n"
             f"Тариф: {plan_name(plan)}\n"
@@ -464,7 +479,7 @@ class Shop:
             return
         for number, link in enumerate(links, start=1):
             expires = link.get("expires")
-            until = self.__local(datetime.fromisoformat(expires)).strftime(DAY_FORMAT) if expires else "—"
+            until = self.__day(datetime.fromisoformat(expires)) if expires else "—"
             state = LINK_STATES.get(LinkState(link["state"]), "") if link.get("state") in tuple(LinkState) else ""
             await self.__send(
                 chat,
@@ -541,7 +556,7 @@ class Shop:
         if paid.get("already"):
             return True
         expires = paid.get("expires")
-        until = self.__local(datetime.fromisoformat(expires)).strftime(DAY_FORMAT) if expires else "—"
+        until = self.__day(datetime.fromisoformat(expires)) if expires else "—"
         title = "Продлено" if paid.get("extended") else "Оплачено"
         await self.__send(
             int(order["customer"]),
