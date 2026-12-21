@@ -1,14 +1,42 @@
 """Everything the bot is told from outside (.env, or the container's environment)."""
 from __future__ import annotations
 
+import re
+
 from datetime import timedelta, timezone
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 STATS_FILE_NAME = "stats.json"
+# USDT on BNB Smart Chain (BEP-20); its symbol and decimals are read from the contract itself
+USDT_BSC = "0x55d398326f99059fF775485246999027B3197955"
+# a plan as the setting writes it:   3m:90:8   — its id, the days it gives, its price in the token
+PLAN_RE = re.compile(
+    r"""
+    ^(?P<id>[a-z0-9]{1,8}):      # 3m
+    (?P<days>[1-9][0-9]{0,3}):   # 90
+    (?P<price>[0-9]+(?:\.[0-9]{1,2})?)\Z   # 8
+    """,
+    re.VERBOSE,
+)
+# an address on the chain:   0x69f42201EF31e1888f0149AA9CcD697F238cd472
+CHAIN_ADDRESS_RE = re.compile(
+    r"""
+    ^0x[0-9a-fA-F]{40}\Z
+    """,
+    re.VERBOSE,
+)
+
+
+class Plan(BaseModel):
+    id: str = Field(description="The plan's id, as the buttons carry it")
+    days: int = Field(ge=1, description="Days a purchase gives")
+    price: Decimal = Field(gt=0, description="Its price in the token (USDT)")
 
 
 class BotSettings(BaseSettings):
@@ -26,6 +54,44 @@ class BotSettings(BaseSettings):
     sample_seconds: float = Field(default=60, gt=0, description="Seconds between two samples of the counters")
     poll_seconds: int = Field(default=10, ge=0, description="For how long Telegram may hold a request for updates open")
     retry_seconds: float = Field(default=3, gt=0, description="Seconds to wait before asking Telegram again after a failure")
+    # the shop: everyone but the admin who writes to the bot may buy a smart-DNS code; off while no wallet is set
+    shop_wallet: str = Field(default="", description="The address on BNB Smart Chain that buyers pay to; empty: no shop")
+    shop_token: str = Field(default=USDT_BSC, description="The token buyers pay in (a BEP-20 contract)")
+    shop_rpc_url: str = Field(default="https://bsc-rpc.publicnode.com", description="A BNB Smart Chain JSON-RPC node that answers eth_getLogs")
+    shop_plans: Annotated[tuple[Plan, ...], NoDecode] = Field(
+        default=(Plan(id="1m", days=30, price=Decimal(3)), Plan(id="3m", days=90, price=Decimal(8)), Plan(id="12m", days=365, price=Decimal(25))),
+        description="The plans, comma separated: id:days:price (1m:30:3,3m:90:8,12m:365:25)",
+    )
+    shop_confirmations: int = Field(default=15, ge=1, le=200, description="Blocks after a transfer before it counts")
+    shop_scan_seconds: float = Field(default=20, gt=0, description="Seconds between two looks at the chain for payments")
+    shop_scan_span: int = Field(default=2000, ge=10, le=10000, description="Blocks asked for in one eth_getLogs")
+    shop_order_minutes: int = Field(default=30, ge=5, le=1440, description="For how long an order waits for its payment")
+    shop_ip_limit: int = Field(default=3, ge=1, le=100, description="Addresses a bought code may be used from at once (a phone moves between Wi-Fi and LTE)")
+    shop_updates_per_minute: int = Field(default=20, ge=1, description="What one buyer may send in a minute; more is left unanswered")
+
+    @field_validator("shop_wallet", "shop_token")
+    @classmethod
+    def chain_address(cls, value: str) -> str:
+        if value and not CHAIN_ADDRESS_RE.match(value):
+            raise ValueError("not an address on the chain (0x and 40 hex digits)")
+        return value
+
+    @field_validator("shop_plans", mode="before")
+    @classmethod
+    def plans(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        plans: list[Plan] = []
+        for written in value.split(","):
+            match = PLAN_RE.match(written.strip())
+            if match is None:
+                raise ValueError(f"a plan is id:days:price, not {written.strip()!r}")
+            plans.append(Plan(id=match["id"], days=int(match["days"]), price=Decimal(match["price"])))
+        return tuple(plans)
+
+    @property
+    def shop_open(self) -> bool:
+        return bool(self.shop_wallet)
 
     @property
     def stats_file(self) -> Path:

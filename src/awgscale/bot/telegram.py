@@ -94,8 +94,12 @@ class Telegram:
     async def get_me(self) -> Me:
         return Me.model_validate(await self.__call(Method.GET_ME))
 
-    async def set_my_commands(self, commands: list[MenuCommand]) -> None:
-        await self.__call(Method.SET_MY_COMMANDS, json={"commands": [command.model_dump() for command in commands]})
+    async def set_my_commands(self, commands: list[MenuCommand], chat_id: int | None = None) -> None:
+        """The menu of commands: for everybody, or (chat_id) for one chat only."""
+        request: dict[str, Any] = {"commands": [command.model_dump() for command in commands]}
+        if chat_id is not None:
+            request["scope"] = {"type": "chat", "chat_id": chat_id}
+        await self.__call(Method.SET_MY_COMMANDS, json=request)
 
     async def get_updates(self, offset: int | None) -> list[Update]:
         """Waits for what was written to the bot; Telegram holds the request open until there is something."""

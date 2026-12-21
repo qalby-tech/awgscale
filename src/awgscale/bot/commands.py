@@ -13,6 +13,7 @@ from .agent import Agent, AgentError
 from .format import escaped
 from .models import CallbackQuery, Group, InviteRequest, Message
 from .settings import BotSettings
+from .shop import Shop, is_shop_callback
 from .stats import Sampler
 from .telegram import Admin, Attachment, Button, Keyboard, MenuCommand, Telegram
 from .texts import USERS_SHOWN, status_text, users_text
@@ -52,6 +53,8 @@ class Command(StrEnum):
     INVITE = "invite"
     KEY = "key"
     DEL = "del"
+    SHOP = "shop"
+    PAID = "paid"
 
 
 class Callback(StrEnum):
@@ -72,7 +75,19 @@ MENU = [
     MenuCommand(command=Command.DEL, description="Удалить: /del имя"),
     MenuCommand(command=Command.INVITE, description="Приглашение: /invite [устройств] [дней] [группа]"),
     MenuCommand(command=Command.REPORT, description="Сводка за текущие сутки"),
+    MenuCommand(command=Command.SHOP, description="Магазин, как его видит покупатель"),
+    MenuCommand(command=Command.PAID, description="Засчитать оплату: /paid заказ транзакция"),
 ]
+# what everyone else sees: the shop
+SHOP_MENU = [MenuCommand(command=Command.START, description="Smart DNS")]
+# /paid order transaction:   /paid k3x9q2w8 0x5c50…2060
+PAID_RE = re.compile(
+    r"""
+    ^(?P<order>[a-z0-9]{8})\s+          # k3x9q2w8
+    (?P<tx>0x[0-9a-fA-F]{64})\Z        # 0x5c50…2060
+    """,
+    re.VERBOSE,
+)
 
 
 def invite_request(text: str) -> tuple[int, int, str | None] | None:
@@ -89,8 +104,9 @@ def invite_request(text: str) -> tuple[int, int, str | None] | None:
 
 
 class Commands:
-    def __init__(self, settings: BotSettings, telegram: Telegram, admin: Admin, agent: Agent, sampler: Sampler) -> None:
+    def __init__(self, settings: BotSettings, telegram: Telegram, admin: Admin, agent: Agent, sampler: Sampler, shop: Shop) -> None:
         self.__settings = settings
+        self.__shop = shop
         self.__telegram = telegram
         self.__admin = admin
         self.__agent = agent
@@ -106,6 +122,8 @@ class Commands:
             Command.INVITE: self.__invite,
             Command.KEY: self.__key,
             Command.DEL: self.__delete,
+            Command.SHOP: self.__shop_menu,
+            Command.PAID: self.__paid,
         }
 
     def named(self, username: str | None) -> None:
@@ -132,7 +150,14 @@ class Commands:
     async def on_message(self, message: Message) -> None:
         """Admin only, private chat only. Anything else is dropped without a word."""
         admin_id = self.__settings.admin_id
-        if message.from_user is None or message.from_user.id != admin_id or message.chat.id != admin_id:
+        if message.from_user is None:
+            return
+        if message.from_user.id != admin_id:
+            # everyone else, in a private chat with the bot, is a buyer
+            if self.__settings.shop_open and message.chat.id == message.from_user.id:
+                await self.__shop.on_message(message)
+            return
+        if message.chat.id != admin_id:
             return
         text = message.text or message.caption          # a command may also be written under a picture
         if text is None or not text.startswith(COMMAND_PREFIX):
@@ -150,9 +175,22 @@ class Commands:
             "<b>Команды</b>\n/status — состояние каскада\n/users — пользователи\n"
             "/add имя [срок] — новый пользователь, срок например 7d\n/key имя — прислать код ещё раз\n"
             "/del имя — удалить пользователя\n/invite [устройств] [дней] [группа] — ссылка-приглашение, её можно переслать\n"
-            "/report — сводка за текущие сутки\n\n"
+            "/report — сводка за текущие сутки\n/shop — магазин, как его видит покупатель\n/paid заказ транзакция — засчитать оплату\n\n"
             f"Сам пришлю: оповещения о сбоях и сводку каждый день в {self.__settings.report_hour}:00 по Москве.",
         )
+
+    async def __shop_menu(self, message: Message, arguments: str) -> None:
+        if not self.__settings.shop_open:
+            await self.__answer(message, "Магазин выключен: не задан кошелёк (BOT_SHOP_WALLET).")
+            return
+        await self.__shop.menu(message.chat.id)
+
+    async def __paid(self, message: Message, arguments: str) -> None:
+        asked = PAID_RE.match(arguments.strip())
+        if asked is None:
+            await self.__answer(message, "Так: /paid заказ транзакция")
+            return
+        await self.__answer(message, await self.__shop.credit(asked["order"], asked["tx"].lower()))
 
     async def __status(self, message: Message, arguments: str) -> None:
         try:
@@ -280,6 +318,11 @@ class Commands:
     # ── buttons ──────────────────────────────────────────────────────────────
 
     async def on_callback(self, callback: CallbackQuery) -> None:
+        private = callback.message is not None and callback.message.chat.id == callback.from_user.id
+        if is_shop_callback(callback.data):
+            if self.__settings.shop_open and private:
+                await self.__shop.on_callback(callback)
+            return
         if callback.from_user.id != self.__settings.admin_id:
             return
         data = callback.data or ""

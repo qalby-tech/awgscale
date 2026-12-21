@@ -6,9 +6,11 @@ from functools import lru_cache
 import httpx
 
 from .agent import Agent
+from .chain import Chain
 from .commands import Commands
 from .listener import Listener
 from .settings import get_settings
+from .shop import Shop
 from .stats import Sampler, StatsFile
 from .telegram import Admin, Telegram
 from .watch import Watch
@@ -41,8 +43,18 @@ def get_watch() -> Watch:
 
 
 @lru_cache
+def get_chain() -> Chain:
+    return Chain(get_settings(), httpx.AsyncClient())
+
+
+@lru_cache
+def get_shop() -> Shop:
+    return Shop(get_settings(), get_telegram(), get_admin(), get_agent(), get_chain())
+
+
+@lru_cache
 def get_commands() -> Commands:
-    return Commands(get_settings(), get_telegram(), get_admin(), get_agent(), get_sampler())
+    return Commands(get_settings(), get_telegram(), get_admin(), get_agent(), get_sampler(), get_shop())
 
 
 @lru_cache

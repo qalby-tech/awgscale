@@ -43,7 +43,9 @@ layout in [architecture.md](architecture.md). Server addresses and names stay ou
 | 12-11 | The exit-only server removed from the cascade entirely: its server stopped answering on 12-10 03:14 MSK and the owner stopped paying for it; its share went to the edges (now 67/33), the self-test checked to not depend on it |
 | 12-11 | Agent: the exit-line regex reads the edge role, so edge exits now count in the working-check, the shares view and group pinning (they were invisible to all three before) |
 | 12-18 | The site probe sees edge exits too (same regex fix); deployed with the agent. Rule group «Авиакомпании» (abroad) on the live server: an airline's check-in refuses the entry's hosting address |
-| 12-21 | DoH codes API for a shop (`docs/doh-api.md`): close, reopen, end date, extend, buyer, address limit, use by day; the shop sees only its own codes. Not deployed yet (agent, smartdns, panel) |
+| 12-21 | DoH codes API for a shop (`docs/doh-api.md`): close, reopen, end date, extend, buyer, address limit, use by day; the shop sees only its own codes. Deployed (agent, smartdns, panel), checked end to end with a throwaway code |
+| 12-21 | A closed, expired or over-limit code gets plain DNS answers (no unblocking) instead of 404. Not deployed |
+| 12-21 | The shop in the admin's bot: everyone but the admin who writes to it privately may buy a smart-DNS code for USDT (BEP-20) on BNB Smart Chain; orders in Postgres (`shop_orders`), an exact amount per order, payments found on the chain after 15 confirmations, the code issued or extended in the same transaction; `/shop`, `/paid` for the admin. Not deployed: needs `SHOP_WALLET` in `/opt/vpn-stack/.env` |
 
 Tests at the last commit: app tunnel 55/55, app deb 14/14, app core 70, app UI 58, panel browser
 130/130.

@@ -10,8 +10,8 @@ from types import FrameType
 from awgscale.service.logs import setup_logging
 from awgscale.service.scheduler import get_scheduler
 
-from .commands import MENU
-from .factory import get_admin, get_commands, get_listener, get_sampler, get_telegram, get_watch
+from .commands import MENU, SHOP_MENU
+from .factory import get_admin, get_commands, get_listener, get_sampler, get_shop, get_telegram, get_watch
 from .settings import BotSettings, get_settings
 
 log = logging.getLogger("awgscale.bot")
@@ -24,11 +24,15 @@ async def serve(settings: BotSettings) -> None:
     me = await telegram.get_me()
     log.info("started as @%s", me.username)
     get_commands().named(me.username)
-    await telegram.set_my_commands(MENU)
+    # the admin's commands in the admin's chat only; everyone else sees the shop (or nothing, while it is closed)
+    await telegram.set_my_commands(SHOP_MENU if settings.shop_open else [])
+    await telegram.set_my_commands(MENU, chat_id=settings.admin_id)
     scheduler = get_scheduler()
     # a look that could not start on time is made late, not skipped
     scheduler.add_job(get_watch().look, "interval", seconds=settings.watch_seconds, max_instances=1, coalesce=True, misfire_grace_time=None)
     scheduler.add_job(get_sampler().sample, "interval", seconds=settings.sample_seconds, max_instances=1, coalesce=True, misfire_grace_time=None)
+    if settings.shop_open:
+        scheduler.add_job(get_shop().scan, "interval", seconds=settings.shop_scan_seconds, max_instances=1, coalesce=True, misfire_grace_time=None)
     scheduler.start()
     await get_admin().notify("Бот VPN-каскада запущен. /help — список команд.")
     try:
