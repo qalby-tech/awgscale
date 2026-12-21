@@ -109,6 +109,7 @@ open(os.path.join(WEB, "_next", "static", "chunks", "a1.js"), "w").write("consol
 open(os.path.join(WEB, "_next", "index.txt"), "w").write("flight")
 open(os.path.join(TMP, "secret.txt"), "w").write("not for the web")
 PASSWORD_FILE = os.path.join(TMP, ".password")
+DOH_KEY_FILE = os.path.join(TMP, ".doh-key")
 FONTS = os.path.join(REPO, "panel", "fonts")
 FONT = sorted(f for f in os.listdir(FONTS) if f.endswith(".woff2"))[0]
 
@@ -132,7 +133,7 @@ def start(command, **more):
 
 
 def start_on(command, port, **more):
-    env = dict(os.environ, PANEL_WEB_DIR=WEB, PANEL_PORT=str(port), PANEL_BIND="127.0.0.1", PANEL_AGENT_SOCKET=SOCKET, PANEL_PASSWORD_FILE=PASSWORD_FILE,
+    env = dict(os.environ, PANEL_WEB_DIR=WEB, PANEL_PORT=str(port), PANEL_BIND="127.0.0.1", PANEL_AGENT_SOCKET=SOCKET, PANEL_PASSWORD_FILE=PASSWORD_FILE, PANEL_DOH_KEY_FILE=DOH_KEY_FILE,
                PANEL_FONTS_DIR=FONTS, PANEL_INVITE_FILE=os.path.join(REPO, "panel", "invite.html"), PANEL_BEHIND_TLS_PROXY="1", PYTHONDONTWRITEBYTECODE="1", **more)
     env.pop("PANEL_METRICS_PORT", None) if "PANEL_METRICS_PORT" not in more else None
     process = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=open(os.path.join(TMP, "server.log"), "a"), cwd=REPO)
@@ -972,6 +973,73 @@ def t_same_as_always():
     del REPLIES["invite-info"], REPLIES["invite-redeem"]
 
 
+def t_doh_api():
+    print("\n— API кодов DoH для магазина: ключ, только свои коды, всё, что магазину нужно")
+    status, _, _ = ask(NEW_PORT, "GET", "/api/doh/codes")
+    key = open(DOH_KEY_FILE).read().strip()
+    bearer = {"Authorization": "Bearer " + key}
+    ok(status == 401 and ask(NEW_PORT, "GET", "/api/doh/codes", headers={"Authorization": "Bearer nope"})[0] == 401
+       and ask(NEW_PORT, "GET", "/api/doh/codes", headers={"Authorization": key})[0] == 401 and len(key) >= 24,
+       "без ключа, с чужим ключом, без слова Bearer — 401; ключ сделан при первом запуске")
+
+    def shop(method, path, body=None):
+        ASKED.clear()
+        status, _, answer = ask(NEW_PORT, method, path, body, headers=bearer)
+        return status, answer, (ASKED[-1]["args"] if ASKED else None)
+
+    listed = {"ok": True, "devices": [
+        {"name": "mine", "token": "tok-mine", "source": "api", "customer": "tg:1", "state": "active", "queries": 5},
+        {"name": "other", "token": "tok-other", "source": "api", "customer": "tg:2", "state": "closed", "queries": 0},
+        {"name": "admins", "token": "tok-admin", "source": "panel", "state": "active", "queries": 9},
+    ]}
+    REPLIES["dns-list"] = listed
+    status, answer, _ = shop("GET", "/api/doh/codes")
+    ok(status == 200 and [device["name"] for device in answer["devices"]] == ["mine", "other"]
+       and answer["devices"][0]["doh_url"] == "https://vpn.example.org/dns-query/tok-mine", "список: только коды магазина, у каждого адрес DoH", answer)
+    status, answer, _ = shop("GET", "/api/doh/codes?customer=tg:2")
+    ok(status == 200 and [device["name"] for device in answer["devices"]] == ["other"], "список одного покупателя")
+    ok(shop("GET", "/api/doh/codes/mine")[1]["token"] == "tok-mine" and shop("GET", "/api/doh/codes/admins")[0] == 404 and shop("GET", "/api/doh/codes/-x")[0] == 400,
+       "один код: свой — есть, код админа — 404, негодное имя — 400")
+    REPLIES.pop("dns-list")
+
+    REPLIES["dns-add"] = lambda args: {"ok": True, "name": args[1], "token": "tok-new"}
+    status, answer, args = shop("POST", "/api/doh/issue", {"name": "buyer_1", "customer": "tg:42", "days": 30, "ip_limit": 2})
+    options = packed(args[2])
+    ok(status == 200 and args[:2] == ["dns-add", "buyer_1"] and options["source"] == "api" and options["customer"] == "tg:42" and options["ip_limit"] == 2
+       and answer["doh_url"] == "https://vpn.example.org/dns-query/tok-new" and answer["token"] == "tok-new" and answer["expires"] is not None,
+       "выпуск: код магазина, покупатель, срок, предел адресов; ответ — с адресом DoH и сроком", (answer, options))
+    days_later = datetime.datetime.fromisoformat(options["expires"]) - datetime.datetime.now(datetime.UTC)
+    ok(datetime.timedelta(days=29, hours=23) < days_later <= datetime.timedelta(days=30), "30 дней — от сейчас", days_later)
+    status, answer, args = shop("POST", "/api/doh/issue", {"name": "forever"})
+    ok(status == 200 and packed(args[2]) == {"source": "api"} and answer["expires"] is None, "выпуск без срока — бессрочно", packed(args[2]))
+    ok(all(shop("POST", "/api/doh/issue", body)[0] == 400 for body in (
+        {"name": "x y"}, {"name": "a", "days": 0}, {"name": "a", "days": "7"}, {"name": "a", "ip_limit": 0}, {"name": "a", "customer": "плохой"},
+        {"name": "a", "days": 3, "expires": "2027-01-01T00:00:00+00:00"}, {"name": "a", "expires": "2027-01-01T00:00:00"}, {"name": "a", "extra": 1})),
+       "выпуск с негодными полями — 400, агент не спрошен")
+    REPLIES.pop("dns-add")
+
+    REPLIES["dns-update"] = lambda args: {"ok": True, "name": args[1], "state": "active"}
+    status, _, args = shop("POST", "/api/doh/codes/mine/close")
+    ok(status == 200 and args[:2] == ["dns-update", "mine"] and packed(args[2]) == {"closed": True, "only": "api"}, "закрыть — только свой код", packed(args[2]))
+    ok(packed(shop("POST", "/api/doh/codes/mine/open")[2][2]) == {"closed": False, "only": "api"}, "открыть снова")
+    ok(packed(shop("POST", "/api/doh/codes/mine/extend", {"days": 30})[2][2]) == {"extend_days": 30, "only": "api"}, "продлить на 30 дней")
+    ok(packed(shop("PATCH", "/api/doh/codes/mine", {"customer": None, "ip_limit": 3})[2][2]) == {"customer": None, "ip_limit": 3, "only": "api"},
+       "изменить: только посланные поля, null — снять")
+    ok(shop("PATCH", "/api/doh/codes/mine", {})[0] == 400 and shop("PATCH", "/api/doh/codes/mine", {"expires": None, "extend_days": 3})[0] == 400
+       and shop("POST", "/api/doh/codes/mine/extend", {"days": 0})[0] == 400, "пустое изменение, срок вместе с продлением, 0 дней — 400")
+    REPLIES["dns-update"] = {"ok": False, "error": "нет такого устройства"}
+    ok(shop("POST", "/api/doh/codes/admins/close")[:2] == (404, {"ok": False, "error": "нет такого кода"}), "чужой (админский) или несуществующий код — 404")
+    REPLIES.pop("dns-update")
+
+    REPLIES["dns-usage"] = {"ok": True, "name": "mine", "days": [{"day": "2027-01-01", "queries": 3, "up": 10, "down": 20}]}
+    status, answer, args = shop("GET", "/api/doh/codes/mine/usage")
+    ok(status == 200 and answer["days"][0]["queries"] == 3 and args[:2] == ["dns-usage", "mine"] and packed(args[2]) == {"only": "api"}, "использование по дням")
+    REPLIES.pop("dns-usage")
+    status, _, args = shop("DELETE", "/api/doh/codes/mine")
+    ok(status == 200 and args[:2] == ["dns-remove", "mine"] and packed(args[2]) == {"only": "api"}, "удалить — только свой код")
+    ok(ask(NEW_PORT, "POST", "/api/doh/issue", {"name": "a"}, cookie=COOKIE, headers=CHANGE)[0] == 401, "сессия админа ключ не заменяет")
+
+
 def main():
     try:
         t_session()
@@ -981,6 +1049,7 @@ def main():
         t_invites()
         t_app()
         t_owner()
+        t_doh_api()
         t_static()
         t_state_and_metrics()
         t_history()

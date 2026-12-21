@@ -6,10 +6,25 @@ import re
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ModelWrapValidatorHandler, PrivateAttr, StrictBool, StrictInt, StringConstraints, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
 
-from awgscale.agent.state.clients import MAX_PAGE as MAX_CLIENTS_PAGE, ClientSort, ClientStatus
 from awgscale.agent.commands import EXIT_COUNTRY_RE, RouteChoice, RuleRoute
+from awgscale.agent.dns.models import MAX_EXTEND_DAYS as MAX_DOH_DAYS
+from awgscale.agent.dns.models import MAX_IP_LIMIT as MAX_DOH_IP_LIMIT
+from awgscale.agent.state.clients import MAX_PAGE as MAX_CLIENTS_PAGE
+from awgscale.agent.state.clients import ClientSort, ClientStatus
 from awgscale.agent.users.models import GroupFilter
 from awgscale.core.nodes import ExitRole, NodeMode
 from awgscale.watch.conf import RouteMode
@@ -329,6 +344,57 @@ class DohIssued(BaseModel):
     name: str = Field(description="The device the code is for")
     token: str = Field(description="The code in the DNS address")
     doh_url: str = Field(description="The full DoH address to give the device")
+    expires: AwareDatetime | None = Field(default=None, description="Until when it works; none: for ever")
+    customer: str | None = Field(default=None, description="Who bought it")
+    ip_limit: int | None = Field(default=None, description="How many addresses may use it at once; none: any")
+
+
+DohCustomer = Annotated[str, StringConstraints(strict=True, pattern=r"^[A-Za-z0-9_.:@-]{1,64}$")]
+DohDays = Annotated[int, Field(strict=True, ge=1, le=MAX_DOH_DAYS)]
+DohIpLimit = Annotated[int, Field(strict=True, ge=1, le=MAX_DOH_IP_LIMIT)]
+
+
+class DohIssueRequest(BaseModel):
+    """A new code for the shop: its name, and optionally who bought it, for how long and for how many addresses."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name = Field(description="Name of the code: latin letters, digits, _ and -, up to 32")
+    customer: DohCustomer | None = Field(default=None, description="Who bought it, as the shop knows them")
+    days: DohDays | None = Field(default=None, description="Works for this many days from now")
+    expires: AwareDatetime | None = Field(default=None, description="Works until this moment (instead of days)")
+    ip_limit: DohIpLimit | None = Field(default=None, description="How many addresses may use it at once; none: any")
+
+    @model_validator(mode="after")
+    def one_end(self) -> Self:
+        if self.days is not None and self.expires is not None:
+            raise ValueError("either days or expires")
+        return self
+
+
+class DohChangeRequest(BaseModel):
+    """A change of a code: only the keys sent change; null clears (expires: for ever, customer: nobody, ip_limit: any)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer: DohCustomer | None = Field(default=None, description="Who bought it; null: nobody")
+    expires: AwareDatetime | None = Field(default=None, description="A new end; null: for ever")
+    extend_days: DohDays | None = Field(default=None, description="Days added to the end, from now if it is already over")
+    ip_limit: DohIpLimit | None = Field(default=None, description="How many addresses at once; null: any")
+
+    @model_validator(mode="after")
+    def one_end(self) -> Self:
+        if {"expires", "extend_days"} <= self.model_fields_set:
+            raise ValueError("either expires or extend_days")
+        if not self.model_fields_set:
+            raise ValueError("nothing to change")
+        return self
+
+
+class DohExtendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    days: DohDays = Field(description="Days added to the end, from now if it is already over")
 
 
 # ── exits ────────────────────────────────────────────────────────────────────
