@@ -36,13 +36,14 @@ certificatesResolvers:
       storage: /acme/acme.json
       httpChallenge:
         entryPoint: web
-  # dot:begin — the wildcard of the codes' zone: DNS-01 through Cloudflare (the token in
-  # /run/secrets/traefik, shipped by the deploy); the smart DNS reads it from this store.
+  # dot:begin — the wildcard of the codes' zone, by DNS-01: the zone is delegated to this entry
+  # alone, and its responder (geodns) takes the TXT values at a loopback door (lego's httpreq,
+  # HTTPREQ_ENDPOINT): no token of any DNS provider. The smart DNS reads it from this store.
   dns:
     acme:
       storage: /acme/acme.json
       dnsChallenge:
-        provider: cloudflare
+        provider: httpreq
         resolvers: ["1.1.1.1:53", "8.8.8.8:53"]
   # dot:end
 

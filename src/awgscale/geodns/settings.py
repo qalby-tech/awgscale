@@ -19,6 +19,9 @@ class GeodnsSettings(BaseSettings):
     refresh_seconds: float = Field(default=60, gt=0, description="Seconds between two looks at the name as control compiled it")
     check_seconds: float = Field(default=20, gt=0, description="Seconds between two looks at the edges' SSH ports")
     check_timeout_seconds: float = Field(default=5, gt=0, description="How long an edge's SSH banner may take")
+    own_zone: str = Field(default="", description="A zone delegated to this entry alone: the smart-DNS codes' host names (DOT_ZONE); empty: none")
+    own_nameserver: str = Field(default="", description="The name the own zone is delegated to (this entry's), for its NS and SOA")
+    challenge_port: int = Field(default=8796, ge=1, le=65535, description="Loopback port of the door Traefik hands its ACME DNS-01 values in at")
 
 
 @lru_cache

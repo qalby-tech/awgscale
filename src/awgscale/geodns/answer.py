@@ -23,6 +23,8 @@ from dnslib import (
 
 from awgscale.control.models import DnsState
 
+from .own import OwnZone
+
 TTL_SECONDS = 60
 EDNS_PAYLOAD = 1232             # what this server says it takes and sends over UDP (the DNS flag day's size)
 PLAIN_PAYLOAD = 512             # UDP without EDNS
@@ -100,8 +102,9 @@ def every_edge(state: DnsState) -> list[IPv4Address]:
 
 
 class Responder:
-    def __init__(self, up_edges: UpEdges = every_edge) -> None:
+    def __init__(self, up_edges: UpEdges = every_edge, own: OwnZone | None = None) -> None:
         self.__up_edges = up_edges
+        self.__own = own                    # a zone this responder answers alone (the entry's: the codes' host names)
         self.__state: DnsState | None = None
         self.__home_networks = Networks([])
 
@@ -158,6 +161,9 @@ class Responder:
         """Puts the answer in `reply`; → the client subnet's scope the answer depends on (0: on nothing)."""
         state = self.__state
         name = str(qname).rstrip(".").lower()
+        if self.__own is not None and self.__own.covers(name):
+            self.__own.fill(reply, name, qname, qtype)
+            return 0
         zone = next((zone for zone in state.zones if name == zone or name.endswith("." + zone)), None) if state else None
         if state is None or zone is None:
             reply.header.aa = 0

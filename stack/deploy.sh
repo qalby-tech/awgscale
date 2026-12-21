@@ -251,21 +251,15 @@ if [ -n "${GEODNS_NAMESERVERS:-}" ]; then GEODNS_ZONES=$(echo "$DOMAIN ${GEODNS_
 allow_yaml=$(for ip in $PANEL_ALLOW; do printf '"%s/32", ' "$ip"; done | sed 's/, $//')
 sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|; $dot_strip; s|__DOTZONE_RE__|$dot_zone_re|g; s|__DOTZONE__|${DOT_ZONE:-}|g" "$HERE/stack/traefik/dynamic.yml" \
     | "${SSH[@]}" entry "cat > $R/traefik/dynamic.yml.next"
-# the Cloudflare token Traefik needs for the wildcard of DOT_ZONE (DNS-01): only while DOT_ZONE is set
-"${SSH[@]}" entry "mkdir -p $R/traefik/secrets && chmod 700 $R/traefik/secrets"
-if [ -n "${DOT_ZONE:-}" ]; then
-    # its own token, DNS edit of that one zone only: it lives on the server, so it must not be the operator's wider one
-    token_file="${DNS01_TOKEN_FILE:-$HOME/.config/awgscale/cloudflare-dns01-token}"
-    [ -s "$token_file" ] || { echo "DOT_ZONE is set but its Cloudflare token (Zone · DNS · Edit, that zone only) is not in $token_file" >&2; exit 1; }
-    "${SSH[@]}" entry "umask 077; cat > $R/traefik/secrets/cloudflare-token.next; if cmp -s $R/traefik/secrets/cloudflare-token.next $R/traefik/secrets/cloudflare-token; then rm -f $R/traefik/secrets/cloudflare-token.next; else mv -f $R/traefik/secrets/cloudflare-token.next $R/traefik/secrets/cloudflare-token; fi" < "$token_file"
-else
-    "${SSH[@]}" entry "rm -f $R/traefik/secrets/cloudflare-token"
-fi
+# the codes' zone (DOT_ZONE) is delegated to this entry alone: the name it is delegated to answers its NS and SOA
+DOT_NAMESERVER="${DOT_NAMESERVER:-${GEODNS_NAMESERVERS%% *}}"
+if [ -n "${DOT_ZONE:-}" ] && [ -z "${GEODNS_NAMESERVERS:-}" ]; then echo "DOT_ZONE needs geo DNS on this entry (GEODNS_NAMESERVERS): its responder answers the zone" >&2; exit 1; fi
+"${SSH[@]}" entry "rm -rf $R/traefik/secrets"
 # the bot's token and the stack's .env: written only when they differ from what is there
 has bot && "${SSH[@]}" entry "umask 077; cat > $R/bot/token.next; if cmp -s $R/bot/token.next $R/bot/token; then rm -f $R/bot/token.next; else cat $R/bot/token.next > $R/bot/token; rm -f $R/bot/token.next; fi" < "$HERE/panel/.bot-token"
 admin_id=
 if has bot; then admin_id=$(tr -dc 0-9 < "$HERE/bot/admin-id"); fi
-"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nGEODNS_ZONES=%s\nGEODNS_NAMESERVERS=%s\nSHOP_WALLET=%s\nSHOP_PLANS=%s\nSHOP_BOT=%s\nDOT_ZONE=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' '$GEODNS_ZONES' '${GEODNS_NAMESERVERS:-}' '${SHOP_WALLET:-}' '${SHOP_PLANS:-}' '${SHOP_BOT:-}' '${DOT_ZONE:-}' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
+"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nGEODNS_ZONES=%s\nGEODNS_NAMESERVERS=%s\nSHOP_WALLET=%s\nSHOP_PLANS=%s\nSHOP_BOT=%s\nDOT_ZONE=%s\nDOT_NAMESERVER=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' '$GEODNS_ZONES' '${GEODNS_NAMESERVERS:-}' '${SHOP_WALLET:-}' '${SHOP_PLANS:-}' '${SHOP_BOT:-}' '${DOT_ZONE:-}' '${DOT_ZONE:+$DOT_NAMESERVER}' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
     && if cmp -s $R/.env.next $R/.env; then rm -f $R/.env.next; else mv -f $R/.env.next $R/.env; fi"
 
 if [[ -z "${SERVICES// /}" ]]; then

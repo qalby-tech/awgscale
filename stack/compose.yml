@@ -29,10 +29,9 @@ services:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
       - ./traefik/acme:/acme
-      # the Cloudflare token for the wildcard of the codes' zone (DOT_ZONE); empty without it
-      - ./traefik/secrets:/run/secrets/traefik:ro
     environment:
-      CF_DNS_API_TOKEN_FILE: /run/secrets/traefik/cloudflare-token
+      # where it hands the ACME DNS-01 values for the codes' zone (DOT_ZONE): geodns's loopback door
+      HTTPREQ_ENDPOINT: http://127.0.0.1:8796
 
   panel:
     image: awgscale-panel:local
@@ -683,6 +682,10 @@ services:
       GEODNS_PORT: "53"
       GEODNS_CONTROL_URL: http://127.0.0.1:8795
       GEODNS_CONTROL_TOKEN_FILE: /run/secrets/control-token
+      # the codes' host names for Android's Private DNS: a zone delegated to this entry alone
+      GEODNS_OWN_ZONE: "${DOT_ZONE:-}"
+      GEODNS_OWN_NAMESERVER: "${DOT_NAMESERVER:-}"
+      GEODNS_CHALLENGE_PORT: "8796"
     mem_limit: 96m
     read_only: true
     cap_drop: [ALL]

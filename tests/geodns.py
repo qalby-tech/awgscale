@@ -260,5 +260,43 @@ ok(seen["open"] is True and seen["home"] == [str(HOME)], "имя пришло �
 ok(seen["kept"] is True, "control не ответил — имя и порт остаются прежними", seen)
 ok(seen["stopped"] is False, "имя убрали в control — порт закрыт", seen)
 
+# the own zone: the smart-DNS codes' host names, answered by the entry alone, and the ACME door
+print("\n— своя зона: имена кодов для частного DNS Android и проверка сертификата")
+from awgscale.geodns.answer import Responder as OwnResponder  # noqa: E402
+from awgscale.geodns.own import Challenges, OwnZone  # noqa: E402
+challenges = Challenges()
+own = OwnResponder(own=OwnZone("Dns.Example.Net.", IPv4Address("203.0.113.5"), "ns1.example.net", challenges))
+own.update(STATE, [])
+label = "3f9c0a1b2c4d5e6f7a8b"
+reply = ask(own, query(f"{label}.dns.example.net"))
+ok(addresses(reply) == ["203.0.113.5"] and reply.header.aa == 1 and addresses(ask(own, query(f"{label.upper()}.DNS.example.net"))) == ["203.0.113.5"],
+   "имя кода — адрес входа, отвечаем как хозяева зоны; регистр не важен", reply)
+ok(ask(own, query("hello.dns.example.net")).header.rcode == RCODE.NXDOMAIN and ask(own, query(f"x.{label}.dns.example.net")).header.rcode == RCODE.NXDOMAIN,
+   "что не похоже на метку кода — NXDOMAIN")
+ns = ask(own, query("dns.example.net", "NS"))
+ok([str(r.rdata) for r in ns.rr] == ["ns1.example.net."] and ask(own, query("dns.example.net", "SOA")).rr, "у зоны свои NS и SOA")
+ok(ask(own, query("_acme-challenge.dns.example.net", "TXT")).rr == [], "пока проверки нет — TXT пуст")
+challenges.present("abcDEF123_-x")
+txt = ask(own, query("_acme-challenge.dns.example.net", "TXT"))
+ok([str(r.rdata) for r in txt.rr] == ['"abcDEF123_-x"'], "Traefik передал значение — TXT его отдаёт", txt)
+challenges.cleanup("abcDEF123_-x")
+ok(ask(own, query("_acme-challenge.dns.example.net", "TXT")).rr == [], "после проверки значение убрано")
+ok(addresses(ask(own, query("net.example.org"), source=None)) == [str(HOME)], "имя пользователей отвечается как прежде")
+
+import os as door_os  # noqa: E402
+door_os.environ.update(GEODNS_BIND="203.0.113.5", GEODNS_OWN_ZONE="dns.example.net")
+from awgscale.geodns import settings as geo_settings  # noqa: E402
+geo_settings.get_settings.cache_clear()
+from fastapi.testclient import TestClient  # noqa: E402
+from awgscale.geodns.challenge import app as door_app, get_challenges  # noqa: E402
+client = TestClient(door_app)
+sent = client.post("/present", json={"fqdn": "_acme-challenge.dns.example.net.", "value": "v4lue_1"})
+ok(sent.status_code == 200 and get_challenges().values == ["v4lue_1"], "дверь: значение для своей зоны принято", sent.text)
+ok(client.post("/present", json={"fqdn": "_acme-challenge.other.net.", "value": "x"}).status_code == 403
+   and client.post("/present", json={"fqdn": "_acme-challenge.dns.example.net.", "value": "bad value!"}).status_code == 422,
+   "чужая зона — 403, значение не того вида — 422")
+client.post("/cleanup", json={"fqdn": "_acme-challenge.dns.example.net", "value": "v4lue_1"})
+ok(get_challenges().values == [], "дверь: значение убрано")
+
 print(f"\n{PASS} of {PASS + FAIL} checks passed")
 sys.exit(1 if FAIL else 0)

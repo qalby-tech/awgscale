@@ -11,6 +11,8 @@ from awgscale.control.models import DnsAnswer
 from awgscale.service.logs import SaidOnce
 
 from .answer import Responder
+from .challenge import get_challenges
+from .own import OwnZone
 from .health import EdgeHealth
 from .server import DnsServer
 from .settings import GeodnsSettings
@@ -27,7 +29,8 @@ class EntryResponder:
         self.__settings = settings
         self.__transport = transport
         self.__health = EdgeHealth(settings.check_timeout_seconds)
-        self.__responder = Responder(self.__health.up)
+        own = OwnZone(settings.own_zone, settings.bind, settings.own_nameserver, get_challenges()) if settings.own_zone else None
+        self.__responder = Responder(self.__health.up, own)
         self.__server = DnsServer(self.__responder)
         self.__said = SaidOnce(log, "geodns")
 
