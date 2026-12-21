@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from awgscale.agent.commands import Command
 from awgscale.agent.dns.models import DeviceSource
+from awgscale.agent.dns.service import NO_SUCH_DEVICE
 from awgscale.core.clock import utc_now
 
 from ..agent import AgentAnswer
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/api/doh")
 
 ONLY_OURS = {"only": DeviceSource.API.value}
 NO_SUCH_CODE = "нет такого кода"
-DEVICE_REFUSED = "нет такого устройства"     # the agent's word for a name it does not have (or not of this source)
+NOT_FOR_THE_SHOP = frozenset({"ip"})          # a buyer's last address stays with the admin
 
 
 def doh_url(settings: PanelSettings, token: str) -> str:
@@ -36,12 +37,16 @@ def doh_url(settings: PanelSettings, token: str) -> str:
 def ours(answer: AgentAnswer, settings: PanelSettings) -> list[dict[str, Any]]:
     """The shop's codes out of dns-list, each with its DoH address."""
     devices = answer.get("devices", [])
-    return [{**device, "doh_url": doh_url(settings, str(device.get("token", "")))} for device in devices if device.get("source") == DeviceSource.API]
+    return [
+        {**{key: value for key, value in device.items() if key not in NOT_FOR_THE_SHOP}, "doh_url": doh_url(settings, str(device.get("token", "")))}
+        for device in devices
+        if device.get("source") == DeviceSource.API
+    ]
 
 
 def answered(answer: AgentAnswer) -> PanelJSON:
     """The agent's answer; a name it does not know (or that is not the shop's) is 404."""
-    if not answer.get("ok") and answer.get("error") == DEVICE_REFUSED:
+    if not answer.get("ok") and answer.get("error") == NO_SUCH_DEVICE:
         return PanelJSON({"ok": False, "error": NO_SUCH_CODE}, HTTPStatus.NOT_FOUND)
     return relay(answer)
 

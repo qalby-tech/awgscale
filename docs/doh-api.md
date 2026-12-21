@@ -7,7 +7,8 @@ key from `/opt/vpn-stack/panel-data/.doh-key` (made on the panel's first start):
 
 Through this API only the codes made through it are seen; the admin's codes from the panel are not
 there (404). A refusal is `{"ok": false, "error": "…"}`: 400 for a request that does not fit,
-401 without the key, 404 for a code that is not the shop's, 502 when the agent says no.
+401 without the key, 404 for a code that is not the shop's, 400 when the server refuses a change
+(a name already taken, say), 502 when the list cannot be read.
 
 | Method and path | Body | Does |
 |---|---|---|
@@ -33,12 +34,13 @@ Fields:
 
 A code in the list: `name`, `token`, `doh_url`, `state` (`active` · `closed` · `expired`), `closed`,
 `expires`, `customer`, `ip_limit`, `created` (Unix seconds), `last` (Unix seconds of the last
-request), `ip` (its last address), `queries` (all time), `ips` (addresses within the window),
+request), `queries` (all time), `ips` (how many addresses within the window),
 `admitted` (the proxy lets its address through now), `up`, `down` (bytes the proxy carried).
 
 `up` and `down` are approximate: the proxy sees only an address, and an address shared by two codes
 counts for the one that used it last. A closed or expired code is refused like an unknown one (404
-from the DoH address), and the addresses it had admitted to the proxy lose that at once.
+from the DoH address), and the addresses it had admitted to the proxy lose that for new
+connections at once; a connection already open runs on until it closes.
 
 Android's built-in "Private DNS" takes a host name (DoT), not a DoH address with a code in its path:
 on Android the code needs an app that speaks DoH (Intra, Chrome, our app).

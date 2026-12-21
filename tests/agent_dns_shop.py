@@ -142,6 +142,12 @@ def main():
     asyncio.run(service.remove(DnsRemove(name="buyer_1", payload=packed({"only": "api"}))))
     ok(shop_token not in gate() and "buyer_1" not in {device.name for device in asyncio.run(service.show(DnsList())).devices}, "удалить свой код")
 
+    print("\n— выгрузка хранилища")
+    from awgscale.agent.store.moving import Exported
+    dated = {"t": {"name": "a", "created": 1, "expires": datetime(2027, 2, 1, tzinfo=UTC)}}
+    wired = Exported(files={"dns-tokens.json": {"v": 1, "tokens": dated}}).wire()
+    ok(json.loads(json.dumps(wired))["files"]["dns-tokens.json"]["tokens"]["t"]["expires"] == "2027-02-01T00:00:00Z", "store-export: срок кода — строкой ISO, ответ ложится в JSON", wired)
+
     print(f"\n{PASS} of {PASS + FAIL} checks passed")
     return 1 if FAIL else 0
 

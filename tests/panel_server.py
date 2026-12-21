@@ -988,14 +988,15 @@ def t_doh_api():
         return status, answer, (ASKED[-1]["args"] if ASKED else None)
 
     listed = {"ok": True, "devices": [
-        {"name": "mine", "token": "tok-mine", "source": "api", "customer": "tg:1", "state": "active", "queries": 5},
+        {"name": "mine", "token": "tok-mine", "source": "api", "customer": "tg:1", "state": "active", "queries": 5, "ip": "203.0.113.5"},
         {"name": "other", "token": "tok-other", "source": "api", "customer": "tg:2", "state": "closed", "queries": 0},
         {"name": "admins", "token": "tok-admin", "source": "panel", "state": "active", "queries": 9},
     ]}
     REPLIES["dns-list"] = listed
     status, answer, _ = shop("GET", "/api/doh/codes")
     ok(status == 200 and [device["name"] for device in answer["devices"]] == ["mine", "other"]
-       and answer["devices"][0]["doh_url"] == "https://vpn.example.org/dns-query/tok-mine", "список: только коды магазина, у каждого адрес DoH", answer)
+       and answer["devices"][0]["doh_url"] == "https://vpn.example.org/dns-query/tok-mine" and "ip" not in answer["devices"][0],
+       "список: только коды магазина, у каждого адрес DoH; адрес покупателя магазину не отдаётся", answer)
     status, answer, _ = shop("GET", "/api/doh/codes?customer=tg:2")
     ok(status == 200 and [device["name"] for device in answer["devices"]] == ["other"], "список одного покупателя")
     ok(shop("GET", "/api/doh/codes/mine")[1]["token"] == "tok-mine" and shop("GET", "/api/doh/codes/admins")[0] == 404 and shop("GET", "/api/doh/codes/-x")[0] == 400,

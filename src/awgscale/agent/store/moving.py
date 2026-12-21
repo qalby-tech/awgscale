@@ -71,7 +71,8 @@ class Exported(BaseModel):
     files: dict[str, dict[str, Any]] = Field(description="Every kind, under the name and in the shape of the file it used to be")
 
     def wire(self) -> dict[str, Any]:
-        return self.model_dump()
+        # a DNS code's end is a datetime in the store: written as ISO 8601, like every moment on the wire
+        return self.model_dump(mode="json")
 
 
 def stamp() -> str:
