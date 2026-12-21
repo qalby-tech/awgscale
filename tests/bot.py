@@ -977,7 +977,7 @@ def t_shop():
     bot = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}")
     AG.asked.clear()
     sent = bot.say("/start", sender=STRANGER, chat=STRANGER)
-    ok(len(sent) == 1 and sent[0]["chat_id"] == STRANGER and sent[0]["text"].startswith("<b>Smart DNS</b>\nYouTube") and sent[0]["text"].endswith("От 3 USDT в месяц.")
+    ok(len(sent) == 1 and sent[0]["chat_id"] == STRANGER and sent[0]["text"].startswith("<b>Smart DNS</b>\nChatGPT") and sent[0]["text"].endswith("От 3 USDT в месяц.")
        and [b["text"] for row in sent[0]["reply_markup"]["inline_keyboard"] for b in row] == ["Купить", "Мои ссылки", "Инструкция", "Вопросы"], "покупатель: /start — что это, цена от, меню", sent)
     sent = bot.say("/status", sender=STRANGER, chat=STRANGER)
     ok(sent[0]["text"].startswith("<b>Smart DNS</b>") and AG.asked == [], "команды админа покупателю не отвечают: только меню магазина, агент не спрошен")

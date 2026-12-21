@@ -42,14 +42,14 @@ DAY_FORMAT = "%d.%m.%Y"
 FAILED = "Не получилось. Попробуйте позже."
 # what Telegram shows of the bot before /start: in the chat (up to 512) and on its profile and in shares (up to 120)
 DESCRIPTION = (
-    "Smart DNS: YouTube, Instagram, ChatGPT и Discord без VPN.\n\n"
+    "Smart DNS: ChatGPT, Claude, Gemini, Copilot и Midjourney без VPN.\n\n"
     "• Банки, Госуслуги и маркетплейсы работают как обычно\n"
-    "• Напрямую, на полной скорости, идёт всё, кроме заблокированного\n"
+    "• Через нас идут только эти сервисы, остальное — напрямую, на полной скорости\n"
     "• iPhone и Mac — без приложений, Android и браузеры — за минуту\n"
     "• Оплата в USDT, ссылка приходит сама\n\n"
     "Нажмите «Старт»."
 )
-SHORT_DESCRIPTION = "YouTube, Instagram, ChatGPT без VPN. Банки и Госуслуги работают как обычно. Оплата в USDT."
+SHORT_DESCRIPTION = "ChatGPT, Claude, Gemini без VPN. Банки и Госуслуги работают как обычно. Оплата в USDT."
 
 
 class Action(StrEnum):
@@ -132,11 +132,12 @@ TOPICS = {
     ),
     Topic.QUESTIONS: (
         "<b>Вопросы</b>\n"
-        "<b>Это VPN?</b> Нет. Меняется только DNS: заблокированные сайты открываются, остальное идёт напрямую — "
+        "<b>Это VPN?</b> Нет. Меняется только DNS: сервисы, которые не пускают из России, открываются, остальное идёт напрямую — "
         "банки, Госуслуги и маркетплейсы работают как обычно и на полной скорости.\n"
-        "<b>Что откроется?</b> YouTube, Instagram, ChatGPT, Discord и другие популярные сервисы.\n"
+        "<b>Что откроется?</b> ChatGPT, Claude, Gemini, Copilot, Midjourney, Perplexity, Cursor и другие ИИ-сервисы.\n"
+        "<b>А YouTube, Instagram?</b> Нет: их блокирует провайдер, и DNS тут не поможет. Для них нужен VPN.\n"
         "<b>Сколько устройств?</b> Одна ссылка — одно устройство. Для второго купите ещё одну.\n"
-        "<b>Срок закончился?</b> Интернет работает, просто без обхода блокировок. «Мои ссылки» → Продлить — ссылка та же.\n"
+        "<b>Срок закончился?</b> Интернет работает, ИИ-сервисы — нет. «Мои ссылки» → Продлить — ссылка та же.\n"
         "<b>Не работает?</b> Напишите сюда — ответим."
     ),
 }
@@ -288,7 +289,7 @@ class Shop:
         await self.__send(
             chat,
             "<b>Smart DNS</b>\n"
-            "YouTube, Instagram, ChatGPT и Discord без VPN.\n"
+            "ChatGPT, Claude, Gemini и другие ИИ — без VPN.\n"
             "Банки и Госуслуги работают как обычно, остальной интернет — напрямую.\n"
             "Настройка за минуту, без приложений на iPhone и Mac.\n\n"
             f"От {format(cheapest.price.normalize(), 'f')} USDT в месяц.",
