@@ -20,14 +20,15 @@ PROBE_PATH_RE = re.compile(
     """,
     re.VERBOSE,
 )
-# an exit in cascade.conf:   "1:203.0.113.10:10.77.1.2:nl:2"   or, without a name,   "2:203.0.113.20:10.77.2.2:"
+# an exit in cascade.conf:   "1:203.0.113.10:10.77.1.2:nl:2",   "4:awgk4:10.77.4.2:de:33:edge"   or, without a name,   "2:203.0.113.20:10.77.2.2:"
 EXIT_RE = re.compile(
     r"""
     "(?P<index>\d+):            # "1:
     (?P<address>[^:"]+):        # 203.0.113.10:   the exit's public address
     (?P<tunnel_ip>[^:"]+):      # 10.77.1.2:      the entry's address on the tunnel to it
     (?P<name>[^:"]*)            # nl              may be empty
-    :?(?P<weight>\d*)"          # :2"
+    :?(?P<weight>\d*)          # :2
+    (?::(?P<role>[^:"]*))?"     # :edge"   an edge exit, may be left out
     """,
     re.VERBOSE,
 )

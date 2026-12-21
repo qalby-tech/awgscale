@@ -255,7 +255,7 @@ def t_pure():
     refusals = [new_checked_groups(raw, [], None, True) for raw in (big, full, five_lists)]
     ok(all(refusal[0] is None and refusal[1] for refusal in refusals) and kept("limits", refusals), "пределы: 61 группа, 505 записей, пять списков по ссылке — отказ теми же словами", refusals)
 
-    conf = 'EXITS=(\n  "1:203.0.113.10:10.77.1.2:nl:2"\n  "2:203.0.113.20:10.77.2.2:"\n "7:198.51.100.7:10.77.7.2:de"\n)\n# "9:x:y:z"\n'
+    conf = 'EXITS=(\n  "1:203.0.113.10:10.77.1.2:nl:2"\n  "2:203.0.113.20:10.77.2.2:"\n "7:198.51.100.7:10.77.7.2:de"\n  "4:awgk4:10.77.4.2:exit3-de:33:edge"\n)\n# "9:x:y:z"\n'
     run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=TMP))
     (run_dir / "exit1.state").write_text("up\n")
     (run_dir / "exit2.state").write_text("down\n")
@@ -263,8 +263,8 @@ def t_pure():
     conf_file.write_text(conf)
     ok(lists.exits_up(conf, run_dir) == ["10.77.1.2"], "через какие выходы качать список: только те, что сейчас работают", lists.exits_up(conf, run_dir))
     ways = [(way.via.value, way.name, way.source) for way in probe.ways_of(conf)]
-    ok(ways == [("direct", "Напрямую", None), ("exit", "nl", "10.77.1.2"), ("exit", "203.0.113.20", "10.77.2.2"), ("exit", "de", "10.77.7.2"), ("exit", "z", "y")],
-       "пути проверки сайта: напрямую и каждый выход из cascade.conf, по имени или адресу", ways)
+    ok(ways == [("direct", "Напрямую", None), ("exit", "nl", "10.77.1.2"), ("exit", "203.0.113.20", "10.77.2.2"), ("exit", "de", "10.77.7.2"), ("exit", "exit3-de", "10.77.4.2"), ("exit", "z", "y")],
+       "пути проверки сайта: напрямую и каждый выход из cascade.conf, edge тоже, по имени или адресу", ways)
 
 
 # ── one world ────────────────────────────────────────────────────────────────
