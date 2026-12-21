@@ -40,6 +40,16 @@ PROFILE_TYPE = "com.apple.dnsSettings.managed"
 WHEN_FORMAT = "%d.%m.%Y %H:%M"
 DAY_FORMAT = "%d.%m.%Y"
 FAILED = "Не получилось. Попробуйте позже."
+# what Telegram shows of the bot before /start: in the chat (up to 512) and on its profile and in shares (up to 120)
+DESCRIPTION = (
+    "Smart DNS: YouTube, Instagram, ChatGPT и Discord без VPN.\n\n"
+    "• Банки, Госуслуги и маркетплейсы работают как обычно\n"
+    "• Напрямую, на полной скорости, идёт всё, кроме заблокированного\n"
+    "• iPhone и Mac — без приложений, Android и браузеры — за минуту\n"
+    "• Оплата в USDT, ссылка приходит сама\n\n"
+    "Нажмите «Старт»."
+)
+SHORT_DESCRIPTION = "YouTube, Instagram, ChatGPT без VPN. Банки и Госуслуги работают как обычно. Оплата в USDT."
 
 
 class Action(StrEnum):
@@ -65,6 +75,71 @@ class LinkState(StrEnum):
     EXPIRED = "expired"
 
 
+class Topic(StrEnum):
+    IPHONE = "ios"
+    MAC = "mac"
+    ANDROID = "android"
+    COMPUTER = "pc"
+    PAY = "pay"
+    QUESTIONS = "faq"
+
+
+TOPIC_BUTTONS = {
+    Topic.IPHONE: "iPhone, iPad",
+    Topic.MAC: "Mac",
+    Topic.ANDROID: "Android",
+    Topic.COMPUTER: "Компьютер",
+    Topic.PAY: "Как оплатить",
+    Topic.QUESTIONS: "Вопросы",
+}
+TOPICS = {
+    Topic.IPHONE: (
+        "<b>iPhone, iPad</b>\n"
+        "1. «Мои ссылки» → «iOS»: бот пришлёт файл профиля.\n"
+        "2. Откройте файл → «Сохранить в Файлы» → откройте его в «Файлах».\n"
+        "3. Настройки → «Профиль загружен» → Установить.\n"
+        "4. Если не заработало: Настройки → Основные → VPN и управление устройством → DNS → Smart DNS.\n\n"
+        "Удалить: Настройки → Основные → VPN и управление устройством → профиль → Удалить."
+    ),
+    Topic.MAC: (
+        "<b>Mac</b>\n"
+        "1. «Мои ссылки» → «iOS»: тот же профиль подходит для Mac.\n"
+        "2. Откройте файл.\n"
+        "3. Системные настройки → Конфиденциальность и безопасность → Профили → Smart DNS → Установить."
+    ),
+    Topic.ANDROID: (
+        "<b>Android</b>\n"
+        "Встроенный «Частный DNS» ссылку не принимает — нужно приложение.\n\n"
+        "<b>Для всего телефона</b>: приложение Intra или Rethink → свой DNS-сервер (DoH) → вставьте ссылку → Включить.\n"
+        "<b>Только Chrome</b>: Настройки → Конфиденциальность и безопасность → Безопасный DNS → Выбрать поставщика → вставьте ссылку."
+    ),
+    Topic.COMPUTER: (
+        "<b>Компьютер</b> — в браузере\n"
+        "<b>Chrome, Edge</b>: Настройки → Конфиденциальность и безопасность → Безопасность → Использовать безопасный DNS → "
+        "Выбрать поставщика → Другой → вставьте ссылку.\n"
+        "<b>Firefox</b>: Настройки → Приватность и защита → DNS через HTTPS → Максимальная защита → Свой → вставьте ссылку.\n"
+        "<b>Mac</b>: профиль, как на iPhone — для всех программ."
+    ),
+    Topic.PAY: (
+        "<b>Как оплатить</b>\n"
+        "1. Купите USDT на бирже или через P2P.\n"
+        "2. Выберите вывод USDT, сеть <b>BNB Smart Chain (BEP-20)</b>.\n"
+        "3. Вставьте адрес из бота.\n"
+        "4. Сумма к зачислению — <b>ровно</b> как в боте. Комиссию биржи добавьте сверху.\n"
+        "5. Ссылка придёт сама, обычно за 1–5 минут.\n\n"
+        "Другая сеть (TRC-20, TON, ERC-20) — деньги не дойдут.\n"
+        "Пришло не ровно? Напишите сюда номер транзакции — проверим вручную."
+    ),
+    Topic.QUESTIONS: (
+        "<b>Вопросы</b>\n"
+        "<b>Это VPN?</b> Нет. Меняется только DNS: заблокированные сайты открываются, остальное идёт напрямую — "
+        "банки, Госуслуги и маркетплейсы работают как обычно и на полной скорости.\n"
+        "<b>Что откроется?</b> YouTube, Instagram, ChatGPT, Discord и другие популярные сервисы.\n"
+        "<b>Сколько устройств?</b> Одна ссылка — одно устройство. Для второго купите ещё одну.\n"
+        "<b>Срок закончился?</b> Интернет работает, просто без обхода блокировок. «Мои ссылки» → Продлить — ссылка та же.\n"
+        "<b>Не работает?</b> Напишите сюда — ответим."
+    ),
+}
 LINK_STATES = {LinkState.ACTIVE: "Активна", LinkState.CLOSED: "Закрыта", LinkState.EXPIRED: "Срок вышел"}
 PLAN_NAMES = {30: "1 месяц", 90: "3 месяца", 180: "6 месяцев", 365: "12 месяцев"}
 
@@ -167,7 +242,7 @@ class Shop:
         text = (message.text or "").strip()
         if text and not text.startswith("/"):
             await self.__admin.notify(f"<b>Покупатель</b> <code>{message.from_user.id}</code>\n{escaped(text)}")
-            await self.__send(message.chat.id, "Передано в поддержку.", self.__menu_keyboard())
+            await self.__send(message.chat.id, "Передано в поддержку — ответим здесь.", self.__menu_keyboard())
             return
         await self.menu(message.chat.id)
 
@@ -196,7 +271,7 @@ class Shop:
         elif action == Action.IOS and len(arguments) == 1:
             await self.__ios(chat, user, arguments[0])
         elif action == Action.HELP:
-            await self.__help(chat)
+            await self.__help(chat, arguments[0] if arguments else None)
         elif action == Action.CANCEL and len(arguments) == 1:
             await self.__cancel(chat, user, arguments[0])
 
@@ -205,11 +280,20 @@ class Shop:
     def __menu_keyboard(self) -> Keyboard:
         return Keyboard(inline_keyboard=[
             [Button(text="Купить", callback_data=callback(Action.BUY)), Button(text="Мои ссылки", callback_data=callback(Action.LINKS))],
-            [Button(text="Инструкция", callback_data=callback(Action.HELP))],
+            [Button(text="Инструкция", callback_data=callback(Action.HELP)), Button(text="Вопросы", callback_data=callback(Action.HELP, Topic.QUESTIONS))],
         ])
 
     async def menu(self, chat: int) -> None:
-        await self.__send(chat, "<b>Smart DNS</b>", self.__menu_keyboard())
+        cheapest = min(self.__settings.shop_plans, key=lambda plan: plan.price)
+        await self.__send(
+            chat,
+            "<b>Smart DNS</b>\n"
+            "YouTube, Instagram, ChatGPT и Discord без VPN.\n"
+            "Банки и Госуслуги работают как обычно, остальной интернет — напрямую.\n"
+            "Настройка за минуту, без приложений на iPhone и Mac.\n\n"
+            f"От {format(cheapest.price.normalize(), 'f')} USDT в месяц.",
+            self.__menu_keyboard(),
+        )
 
     async def __plans(self, chat: int, code: str | None) -> None:
         lines = [f"{plan_name(plan)} — {format(plan.price.normalize(), 'f')} USDT" for plan in self.__settings.shop_plans]
@@ -248,8 +332,11 @@ class Shop:
             f"Сумма: <code>{token_amount(int(order['amount']), decimals)}</code>\n"
             f"Адрес: <code>{self.__settings.shop_wallet}</code>\n"
             f"До: {due}\n\n"
-            "Переведите ровно эту сумму.",
-            Keyboard(inline_keyboard=[[Button(text="Отменить", callback_data=callback(Action.CANCEL, order["id"]))]]),
+            "Дойти должно ровно столько. Комиссию добавьте сверху.",
+            Keyboard(inline_keyboard=[[
+                Button(text="Как оплатить", callback_data=callback(Action.HELP, Topic.PAY)),
+                Button(text="Отменить", callback_data=callback(Action.CANCEL, order["id"])),
+            ]]),
         )
 
     async def __own_links(self, user: int) -> list[dict[str, Any]]:
@@ -292,16 +379,16 @@ class Shop:
         except TelegramError as e:
             log.warning("cannot send a profile: %s", e)
 
-    async def __help(self, chat: int) -> None:
-        await self.__send(
-            chat,
-            "<b>Инструкция</b>\n"
-            "<b>iPhone, iPad, Mac</b>: «Мои ссылки» → «iOS» → открыть файл → Настройки → Профиль загружен → Установить.\n"
-            "<b>Android</b>: приложение Intra → свой сервер DoH → ссылка. Или Chrome → Настройки → Конфиденциальность → Безопасный DNS → Свой.\n"
-            "<b>Windows 11</b>: Параметры → Сеть → Свойства адаптера → DNS → Вручную → Шифрование DNS: только зашифрованный, шаблон — ссылка.\n"
-            "<b>Chrome, Edge, Firefox</b>: Безопасный DNS → Свой поставщик → ссылка.",
-            self.__menu_keyboard(),
-        )
+    def __topics_keyboard(self) -> Keyboard:
+        buttons = [Button(text=text, callback_data=callback(Action.HELP, topic.value)) for topic, text in TOPIC_BUTTONS.items()]
+        rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+        return Keyboard(inline_keyboard=[*rows, [Button(text="Меню", callback_data=callback(Action.MENU))]])
+
+    async def __help(self, chat: int, topic: str | None) -> None:
+        if topic in tuple(Topic):
+            await self.__send(chat, TOPICS[Topic(topic)], self.__topics_keyboard())
+            return
+        await self.__send(chat, "<b>Инструкция</b>", self.__topics_keyboard())
 
     async def __cancel(self, chat: int, user: int, order_id: str) -> None:
         try:

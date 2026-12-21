@@ -183,7 +183,7 @@ import httpx  # noqa: E402
 from awgscale.bot import format as new_format, texts  # noqa: E402
 from awgscale.bot.agent import Agent  # noqa: E402
 from awgscale.bot.chain import Chain  # noqa: E402
-from awgscale.bot.shop import Shop  # noqa: E402
+from awgscale.bot.shop import DESCRIPTION, SHORT_DESCRIPTION, Shop  # noqa: E402
 from awgscale.bot.commands import MENU, Commands, invite_request  # noqa: E402
 from awgscale.bot.models import Bucket, CallbackQuery, Message, State, Stats  # noqa: E402
 from awgscale.bot.settings import BotSettings, get_settings  # noqa: E402
@@ -977,10 +977,15 @@ def t_shop():
     bot = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}")
     AG.asked.clear()
     sent = bot.say("/start", sender=STRANGER, chat=STRANGER)
-    ok(len(sent) == 1 and sent[0]["chat_id"] == STRANGER and sent[0]["text"] == "<b>Smart DNS</b>"
-       and [b["text"] for row in sent[0]["reply_markup"]["inline_keyboard"] for b in row] == ["Купить", "Мои ссылки", "Инструкция"], "покупатель: /start — меню магазина", sent)
+    ok(len(sent) == 1 and sent[0]["chat_id"] == STRANGER and sent[0]["text"].startswith("<b>Smart DNS</b>\nYouTube") and sent[0]["text"].endswith("От 3 USDT в месяц.")
+       and [b["text"] for row in sent[0]["reply_markup"]["inline_keyboard"] for b in row] == ["Купить", "Мои ссылки", "Инструкция", "Вопросы"], "покупатель: /start — что это, цена от, меню", sent)
     sent = bot.say("/status", sender=STRANGER, chat=STRANGER)
-    ok(sent[0]["text"] == "<b>Smart DNS</b>" and AG.asked == [], "команды админа покупателю не отвечают: только меню магазина, агент не спрошен")
+    ok(sent[0]["text"].startswith("<b>Smart DNS</b>") and AG.asked == [], "команды админа покупателю не отвечают: только меню магазина, агент не спрошен")
+    sent = bot.press("s:h", sender=STRANGER, chat=STRANGER)
+    topics = [b["callback_data"] for row in sent[-1]["reply_markup"]["inline_keyboard"] for b in row]
+    ok(sent[-1]["text"] == "<b>Инструкция</b>" and topics == ["s:h:ios", "s:h:mac", "s:h:android", "s:h:pc", "s:h:pay", "s:h:faq", "s:m"], "инструкция: по устройствам, оплата, вопросы", topics)
+    ok(all(bot.press(topic, sender=STRANGER, chat=STRANGER)[-1]["text"].startswith("<b>") for topic in topics[:-1])
+       and "BNB Smart Chain (BEP-20)" in bot.press("s:h:pay", sender=STRANGER, chat=STRANGER)[-1]["text"], "каждая тема открывается; в оплате — сеть BEP-20")
     ok(bot.say("/start", sender=STRANGER, chat=-100500) == [], "в общем чате магазин молчит")
     sent = bot.press("s:b", sender=STRANGER, chat=STRANGER)
     texts = [c.get("text") for c in sent if c["method"] == "sendMessage"]
@@ -994,7 +999,7 @@ def t_shop():
     ok(asked == {"customer": STRANGER, "plan": "1m", "days": 30, "price": 3 * 10**18, "step": 10**14, "start_block": 1100, "due_minutes": 30},
        "заказ: покупатель, тариф, цена в единицах токена (18 знаков из контракта), блок сети", asked)
     ok("Сумма: <code>3.0137</code>" in text and f"Адрес: <code>{WALLET}</code>" in text and "BNB Smart Chain (BEP-20)" in text and "До: 16:30" in text
-       and text.endswith("Переведите ровно эту сумму."), "экран оплаты: точная сумма, адрес, сеть, время по Москве", text)
+       and text.endswith("Дойти должно ровно столько. Комиссию добавьте сверху."), "экран оплаты: точная сумма, адрес, сеть, время по Москве", text)
 
     print("\n— оплата находится в сети")
     order = {"id": "k3x9q2w8", "customer": STRANGER, "plan": "1m", "amount": str(3 * 10**18 + 137 * 10**14), "start_block": 1050, "state": "pending"}
@@ -1045,6 +1050,7 @@ def t_shop():
     print("\n— поддержка, частота, админ")
     sent = bot.say("не открывается ютуб", sender=STRANGER, chat=STRANGER)
     ok([c["chat_id"] for c in sent if c["method"] == "sendMessage"] == [ADMIN, STRANGER] and f"<code>{STRANGER}</code>" in sent[0]["text"], "текст покупателя — админу; покупателю — передано")
+    ok(len(DESCRIPTION) <= 512 and len(SHORT_DESCRIPTION) <= 120, "описания бота в пределах Telegram (512 и 120)")
     flood = Bot(shop_wallet=WALLET, shop_updates_per_minute=5)
     answered = sum(len(flood.say("/start", sender=STRANGER + 1, chat=STRANGER + 1)) for _ in range(8))
     ok(answered == 5, "больше 5 сообщений в минуту от одного — без ответа", answered)

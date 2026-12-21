@@ -13,6 +13,8 @@ from awgscale.service.scheduler import get_scheduler
 from .commands import MENU, SHOP_MENU
 from .factory import get_admin, get_commands, get_listener, get_sampler, get_shop, get_telegram, get_watch
 from .settings import BotSettings, get_settings
+from .shop import DESCRIPTION, SHORT_DESCRIPTION
+from .telegram import TelegramError
 
 log = logging.getLogger("awgscale.bot")
 
@@ -27,6 +29,11 @@ async def serve(settings: BotSettings) -> None:
     # the admin's commands in the admin's chat only; everyone else sees the shop (or nothing, while it is closed)
     await telegram.set_my_commands(SHOP_MENU if settings.shop_open else [])
     await telegram.set_my_commands(MENU, chat_id=settings.admin_id)
+    if settings.shop_open:
+        try:
+            await telegram.set_my_description(DESCRIPTION, SHORT_DESCRIPTION)
+        except TelegramError as e:
+            log.warning("cannot set the bot's description: %s", e)
     scheduler = get_scheduler()
     # a look that could not start on time is made late, not skipped
     scheduler.add_job(get_watch().look, "interval", seconds=settings.watch_seconds, max_instances=1, coalesce=True, misfire_grace_time=None)

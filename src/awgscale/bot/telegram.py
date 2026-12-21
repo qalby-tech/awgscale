@@ -30,6 +30,8 @@ class TelegramError(Exception):
 class Method(StrEnum):
     GET_ME = "getMe"
     SET_MY_COMMANDS = "setMyCommands"
+    SET_MY_DESCRIPTION = "setMyDescription"
+    SET_MY_SHORT_DESCRIPTION = "setMyShortDescription"
     GET_UPDATES = "getUpdates"
     SEND_MESSAGE = "sendMessage"
     SEND_PHOTO = "sendPhoto"
@@ -100,6 +102,11 @@ class Telegram:
         if chat_id is not None:
             request["scope"] = {"type": "chat", "chat_id": chat_id}
         await self.__call(Method.SET_MY_COMMANDS, json=request)
+
+    async def set_my_description(self, description: str, short_description: str) -> None:
+        """What Telegram shows of the bot before anyone writes to it."""
+        await self.__call(Method.SET_MY_DESCRIPTION, json={"description": description})
+        await self.__call(Method.SET_MY_SHORT_DESCRIPTION, json={"short_description": short_description})
 
     async def get_updates(self, offset: int | None) -> list[Update]:
         """Waits for what was written to the bot; Telegram holds the request open until there is something."""
