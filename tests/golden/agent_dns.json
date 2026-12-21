@@ -145,30 +145,57 @@
    "devices": [
     {
      "admitted": false,
+     "closed": false,
      "created": "<now>",
+     "customer": null,
+     "down": 0,
+     "expires": null,
      "ip": null,
+     "ip_limit": null,
+     "ips": 0,
      "last": null,
      "name": "Zed_1",
      "queries": 0,
-     "token": "<code>"
+     "source": "panel",
+     "state": "active",
+     "token": "<code>",
+     "up": 0
     },
     {
      "admitted": false,
+     "closed": false,
      "created": "<now>",
+     "customer": null,
+     "down": 0,
+     "expires": null,
      "ip": "198.51.100.9",
+     "ip_limit": null,
+     "ips": 0,
      "last": "<now-5>",
      "name": "phone",
      "queries": 3,
-     "token": "<code>"
+     "source": "panel",
+     "state": "active",
+     "token": "<code>",
+     "up": 0
     },
     {
      "admitted": true,
+     "closed": false,
      "created": "<now-86400>",
+     "customer": null,
+     "down": 0,
+     "expires": null,
      "ip": "198.51.100.7",
+     "ip_limit": null,
+     "ips": 0,
      "last": "<now-600>",
      "name": "tv",
      "queries": 1200,
-     "token": "tok-aaaaaaaaaaaaaaaaaaaaaaaa"
+     "source": "panel",
+     "state": "active",
+     "token": "tok-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "up": 0
     }
    ],
    "ok": true
@@ -206,21 +233,39 @@
    "devices": [
     {
      "admitted": false,
+     "closed": false,
      "created": "<now>",
+     "customer": null,
+     "down": 0,
+     "expires": null,
      "ip": null,
+     "ip_limit": null,
+     "ips": 0,
      "last": null,
      "name": "Zed_1",
      "queries": 0,
-     "token": "<code>"
+     "source": "panel",
+     "state": "active",
+     "token": "<code>",
+     "up": 0
     },
     {
      "admitted": false,
+     "closed": false,
      "created": "<now>",
+     "customer": null,
+     "down": 0,
+     "expires": null,
      "ip": "198.51.100.9",
+     "ip_limit": null,
+     "ips": 0,
      "last": "<now-5>",
      "name": "phone",
      "queries": 3,
-     "token": "<code>"
+     "source": "panel",
+     "state": "active",
+     "token": "<code>",
+     "up": 0
     }
    ],
    "ok": true
@@ -250,12 +295,21 @@
    "devices": [
     {
      "admitted": false,
+     "closed": false,
      "created": "<now-86400>",
+     "customer": null,
+     "down": 0,
+     "expires": null,
      "ip": null,
+     "ip_limit": null,
+     "ips": 0,
      "last": null,
      "name": "tv",
      "queries": 0,
-     "token": "tok-aaaaaaaaaaaaaaaaaaaaaaaa"
+     "source": "panel",
+     "state": "active",
+     "token": "tok-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "up": 0
     }
    ],
    "ok": true
@@ -300,12 +354,21 @@
    "devices": [
     {
      "admitted": false,
+     "closed": false,
      "created": "<now-86400>",
+     "customer": null,
+     "down": 0,
+     "expires": null,
      "ip": null,
+     "ip_limit": null,
+     "ips": 0,
      "last": null,
      "name": "tv",
      "queries": 0,
-     "token": "tok-aaaaaaaaaaaaaaaaaaaaaaaa"
+     "source": "panel",
+     "state": "active",
+     "token": "tok-aaaaaaaaaaaaaaaaaaaaaaaa",
+     "up": 0
     }
    ],
    "ok": true

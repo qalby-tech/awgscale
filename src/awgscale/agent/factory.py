@@ -538,7 +538,7 @@ def get_ledger() -> Ledger:
 # the commands that only read: after any other one the next question is answered from a new look
 READING = frozenset({
     Command.STATE, Command.CLIENTS, Command.DAY, Command.TRAFFIC, Command.JOURNAL, Command.QR, Command.DIAG, Command.UGROUPS_GET,
-    Command.SPACES_GET, Command.SITES_GET, Command.CHECK, Command.PROBE, Command.BLOCK_GET, Command.DNS_LIST, Command.INVITE_LIST,
+    Command.SPACES_GET, Command.SITES_GET, Command.CHECK, Command.PROBE, Command.BLOCK_GET, Command.DNS_LIST, Command.DNS_USAGE, Command.INVITE_LIST,
     Command.INVITE_INFO, Command.EXITS_GET, Command.EXITS_AGENTS, Command.APP_ME, Command.APP_EXITS, Command.APP_OWNERS,
 })
 
@@ -591,6 +591,8 @@ def get_dispatcher() -> Dispatcher:
     dispatcher.register(Command.DNS_LIST, Handled(devices.show))
     dispatcher.register(Command.DNS_ADD, Handled(devices.add, journal))
     dispatcher.register(Command.DNS_REMOVE, Handled(devices.remove, journal))
+    dispatcher.register(Command.DNS_UPDATE, Handled(devices.update, journal))
+    dispatcher.register(Command.DNS_USAGE, Handled(devices.usage))
     register_spaces_and_invites(dispatcher, journal)
     # sites and routing
     sites = get_sites()

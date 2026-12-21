@@ -185,7 +185,7 @@ def t_commands():
     reply = listed.ask(["dns-list"])
     by_name = {device["name"]: device for device in reply["devices"]}
     ok([device["name"] for device in reply["devices"]] == ["Zed_1", "phone"] and by_name["phone"]["queries"] == 3 and by_name["phone"]["admitted"] is False
-       and by_name["Zed_1"]["last"] is None and by_name["Zed_1"]["queries"] == 0 and set(by_name["phone"]) == {"name", "token", "created", "last", "ip", "queries", "admitted"},
+       and by_name["Zed_1"]["last"] is None and by_name["Zed_1"]["queries"] == 0 and set(by_name["phone"]) == {"name", "token", "created", "last", "ip", "queries", "admitted", "state", "closed", "expires", "customer", "ip_limit", "source", "ips", "up", "down"},
        "что именно показывается: по именам, с числом запросов; истёкший допуск — не допуск; ничего сверх этого", reply)
     codes = [device["token"] for device in reply["devices"]]
     ok(all(len(code) == 24 for code in codes) and len(set(codes)) == 2 and json.load(open(new_world.tokens_file)) == {"tokens": new_world.tokens}

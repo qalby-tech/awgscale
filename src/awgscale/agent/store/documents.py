@@ -7,6 +7,7 @@ is in `extra`, so what is read back is what was stored.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Mapping
 
@@ -74,6 +75,9 @@ TABLES: Mapping[Kind, Table] = {
 }
 SQL_TYPES: Mapping[type, str] = {str: "text", bool: "boolean", int: "bigint"}
 MAPPED_KINDS = (Kind.SUSPENDED, Kind.DNS)
+DNS_DEFAULT_SOURCE = "panel"
+# the fields of a DNS code beyond {name, created}; a record holds one only when it is not the default
+DNS_OPTIONAL: Mapping[str, type] = {"closed": bool, "expires": datetime, "customer": str, "ip_limit": int, "source": str}
 
 
 def schema() -> list[str]:
@@ -83,6 +87,13 @@ def schema() -> list[str]:
         "CREATE TABLE IF NOT EXISTS suspended (user_name text PRIMARY KEY, since bigint NOT NULL)",
         # devices that use the DNS without the VPN: the code each one presents
         "CREATE TABLE IF NOT EXISTS dns_devices (token text PRIMARY KEY, name text NOT NULL UNIQUE, created_at bigint NOT NULL)",
+        # what came later: a code closed without being removed, until when it works, who bought it, how many addresses
+        # may use it at once, and who made it (the admin's panel, or the shop through the API)
+        "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS closed boolean NOT NULL DEFAULT false",
+        "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS expires_at timestamptz",
+        "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS customer text",
+        "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS ip_limit integer",
+        f"ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT '{DNS_DEFAULT_SOURCE}'",
     ]
     for table in TABLES.values():
         typed = "".join(f", {column.name} {SQL_TYPES[column.type]}" for column in table.columns)
@@ -130,6 +141,21 @@ def rows_of(kind: Kind, value: object) -> list[Row]:
     return rows
 
 
+def _dns_field_fits(kind: type, value: object) -> bool:
+    if kind is datetime:
+        return isinstance(value, datetime) and value.tzinfo is not None
+    return type(value) is kind
+
+
+def _dns_record_fits(device: object) -> bool:
+    """{name, created} and, only where they are not the default, the later fields (DNS_OPTIONAL)."""
+    if not isinstance(device, dict) or not {"name", "created"} <= set(device) <= {"name", "created", *DNS_OPTIONAL}:
+        return False
+    if type(device["name"]) is not str or type(device["created"]) is not int:
+        return False
+    return all(_dns_field_fits(kind, device[key]) for key, kind in DNS_OPTIONAL.items() if key in device)
+
+
 def check(kind: Kind, value: object) -> None:
     """Raises StoreRefused for what the store would refuse. Asked before anything
     outside the store is changed for a save (the blocker, the kernel)."""
@@ -138,11 +164,7 @@ def check(kind: Kind, value: object) -> None:
             raise StoreRefused("suspended: не {имя: время}")
         return
     if kind is Kind.DNS:
-        fits = isinstance(value, dict) and all(
-            type(token) is str and token and isinstance(device, dict) and set(device) == {"name", "created"}
-            and type(device["name"]) is str and type(device["created"]) is int
-            for token, device in value.items()
-        )
+        fits = isinstance(value, dict) and all(type(token) is str and token and _dns_record_fits(device) for token, device in value.items())
         if not fits or len({device["name"] for device in value.values()}) != len(value):
             raise StoreRefused("dns: не {код: {name, created}} с разными именами")
         return

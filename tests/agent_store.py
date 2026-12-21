@@ -16,6 +16,7 @@ import random
 import sys
 import tempfile
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -157,6 +158,17 @@ def t_dns():
     new_put(Kind.DNS, devices)
     ok(new_get(Kind.DNS) == devices and sorted(sql("SELECT token, name, created_at FROM dns_devices")) == [("aaaa1111bbbb", "pad", 1700000001), ("k3x9q2w8e7r6", "tv_kitchen", 1700000000)],
        "записанное читается то же; в таблице — код, имя и время числом")
+    shop = {
+        "c0de0000shop": {"name": "buyer_1", "created": 1700000002, "closed": True, "expires": datetime(2027, 2, 1, 12, tzinfo=UTC),
+                         "customer": "tg:42", "ip_limit": 2, "source": "api"},
+        "c0de0000open": {"name": "buyer_2", "created": 1700000003, "source": "api"},
+    }
+    new_put(Kind.DNS, {**devices, **shop})
+    ok(new_get(Kind.DNS) == {**devices, **shop}, "код магазина: закрыт, срок, покупатель, предел адресов, источник — читаются те же; поля по умолчанию не появляются", new_get(Kind.DNS))
+    ok(sql("SELECT closed, expires_at, customer, ip_limit, source FROM dns_devices WHERE name = 'buyer_1'")
+       == [(True, datetime(2027, 2, 1, 12, tzinfo=UTC), "tg:42", 2, "api")]
+       and sql("SELECT closed, expires_at, customer, ip_limit, source FROM dns_devices WHERE name = 'pad'") == [(False, None, None, None, "panel")],
+       "в таблице: срок — timestamptz, у старых кодов — значения по умолчанию")
     new_put(Kind.DNS, {})
     ok(new_get(Kind.DNS) == {}, "стёртое читается пустым")
 
@@ -174,7 +186,10 @@ def t_refusals():
             continue
         no = refusal(new_put, Kind.SUSPENDED, bad)
         ok(no == ("refused", "suspended: не {имя: время}"), f"паузы: {bad!r} отклонено", no)
-    for bad in (None, {"": {"name": "a", "created": 1}}, {"t": {"name": "a"}}, {"t": {"name": "a", "created": "1"}}, {"t": {"name": "a", "created": 1}, "u": {"name": "a", "created": 2}}):
+    for bad in (None, {"": {"name": "a", "created": 1}}, {"t": {"name": "a"}}, {"t": {"name": "a", "created": "1"}}, {"t": {"name": "a", "created": 1}, "u": {"name": "a", "created": 2}},
+                {"t": {"name": "a", "created": 1, "closed": 1}}, {"t": {"name": "a", "created": 1, "expires": "2027-01-01"}},
+                {"t": {"name": "a", "created": 1, "expires": datetime(2027, 1, 1)}}, {"t": {"name": "a", "created": 1, "ip_limit": True}},
+                {"t": {"name": "a", "created": 1, "colour": "red"}}):
         no = refusal(new_put, Kind.DNS, bad)
         ok(no == ("refused", "dns: не {код: {name, created}} с разными именами"), f"коды DNS: {str(bad)[:40]} отклонено", no)
     ok(isinstance(StoreRefused("x"), ValueError), "отказ хранилища — по-прежнему ValueError")
@@ -443,6 +458,7 @@ import asyncio, json, sys
 sys.path.insert(0, sys.argv[1])
 import awgscale
 assert awgscale.__file__.startswith(sys.argv[1]), awgscale.__file__
+from datetime import UTC, datetime
 from pathlib import Path
 from awgscale.agent.block.service import BlockService
 from awgscale.agent.block.store import StoredBlockGroups

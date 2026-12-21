@@ -14,7 +14,17 @@ from awgscale.service.db import Database
 from awgscale.service.errors import Down
 
 from ..errors import StoreDown
-from .documents import TABLES, Document, Kind, Mapped, Record, check, rows_of, schema
+from .documents import (
+    DNS_DEFAULT_SOURCE,
+    TABLES,
+    Document,
+    Kind,
+    Mapped,
+    Record,
+    check,
+    rows_of,
+    schema,
+)
 
 # a statement or a row lock that does not come is an error, not a wait without end
 CONNECTION_OPTIONS = "-c lock_timeout=20000 -c statement_timeout=60000"
@@ -65,8 +75,19 @@ class StoreTransaction:
     async def dns_devices(self) -> Mapped:
         await self.ready()
         await self.__dns_ready()
-        await self.__cursor.execute("SELECT token, name, created_at FROM dns_devices ORDER BY created_at, name")
-        return {token: {"name": name, "created": created} for token, name, created in await self.__cursor.fetchall()}
+        await self.__cursor.execute(
+            "SELECT token, name, created_at, closed, expires_at, customer, ip_limit, source FROM dns_devices ORDER BY created_at, name"
+        )
+        devices: Mapped = {}
+        for token, name, created, closed, expires, customer, ip_limit, source in await self.__cursor.fetchall():
+            record: Record = {"name": name, "created": created}
+            # a field at its default is left out: a code made before these fields reads back as it was written
+            later = {"closed": closed or None, "expires": expires, "customer": customer, "ip_limit": ip_limit}
+            record.update({key: held for key, held in later.items() if held is not None})
+            if source != DNS_DEFAULT_SOURCE:
+                record["source"] = source
+            devices[token] = record
+        return devices
 
     # ── ordered kinds ────────────────────────────────────────────────────────
 
@@ -111,8 +132,15 @@ class StoreTransaction:
             assert isinstance(value, dict)
             await self.__cursor.execute("DELETE FROM dns_devices")
             if value:
-                devices = [(token, device["name"], device["created"]) for token, device in value.items()]
-                await self.__cursor.executemany("INSERT INTO dns_devices (token, name, created_at) VALUES (%s, %s, %s)", devices)
+                devices = [
+                    (token, device["name"], device["created"], device.get("closed", False), device.get("expires"), device.get("customer"),
+                     device.get("ip_limit"), device.get("source", DNS_DEFAULT_SOURCE))
+                    for token, device in value.items()
+                ]
+                await self.__cursor.executemany(
+                    "INSERT INTO dns_devices (token, name, created_at, closed, expires_at, customer, ip_limit, source) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    devices,
+                )
             return
         if kind is Kind.SUSPENDED:
             assert isinstance(value, dict)

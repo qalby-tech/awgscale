@@ -66,7 +66,7 @@ def t_validation():
     rng = random.Random(7)
     # the questions about the users at scale (clients, day, traffic), the home country, the app and the exits' countries came after the recording: they are checked by name below, not drawn
     newer = {commands.Command.CLIENTS, commands.Command.DAY, commands.Command.TRAFFIC, commands.Command.COUNTRY_SET, commands.Command.APP_ME, commands.Command.APP_EXITS, commands.Command.APP_EXIT, commands.Command.APP_FILTER, commands.Command.APP_ROUTE, commands.Command.RULE_ROUTE, commands.Command.RULES_GET, commands.Command.EXIT_COUNTRY,
-             commands.Command.EXIT_MODE, commands.Command.EXITS_AGENTS, commands.Command.EXIT_ROLE, commands.Command.EXIT_ROLE_SET}
+             commands.Command.EXIT_MODE, commands.Command.EXITS_AGENTS, commands.Command.EXIT_ROLE, commands.Command.EXIT_ROLE_SET, commands.Command.DNS_UPDATE, commands.Command.DNS_USAGE}
     names = [command.value for command in commands.Command if command not in newer] + ["bogus", "", "cascade-set", "store-init", "Invite-list"]
     pool = ["on", "off", "auto", "1", "12", "100", "0", "force", "reboot", "list", "geo", "none", "7d", "0d", "12h", "ann", "-ann", "a b", "x" * 33, "abc123", "ABC123",
             "a.example.com", "/path?x=1", "/pa th", "aGVsbG8=", "aGVs bG8=", "A" * 22, "A" * 21, "", "ann\n", "exit1-nl", "x" * 900, "QQ==", "example", "exa_mple.com", "имя"]
@@ -111,12 +111,17 @@ def t_validation():
        "exit-role и exit-role-set: номер выхода и роль (exit или edge)")
     ok(commands.parse(["qr", "ann"]) is not None and commands.parse(["qr", "ann", "eu"]) is None and commands.parse(["qr"]) is None,
        "qr: только имя (вход выбирает DNS по географии)")
+    ok(commands.parse(["dns-update", "ann", "eyJ9"]) is not None and commands.parse(["dns-update", "ann"]) is None and commands.parse(["dns-update", "-x", "eyJ9"]) is None
+       and commands.parse(["dns-usage", "ann"]) is not None and commands.parse(["dns-usage", "ann", "eyJ9", "x"]) is None
+       and commands.parse(["dns-add", "ann", "A" * 401]) is None and commands.parse(["dns-remove", "ann", "not base64!"]) is None,
+       "dns-update: имя и изменения в base64; dns-usage, dns-add, dns-remove: имя и, по желанию, base64 (их проверяет сам сервис)")
     passed = [commands.parse(case) is not None for case in cases]
     valid = [case for case, through in zip(cases, passed) if through]
     seen, expected = as_golden("validation", digest(passed))
     ok(seen == expected and len(valid) > 2000, f"{len(cases)} запросов (из них пропущено {len(valid)}): разбор пропускает ровно записанные", [seen, expected])
     valid += [["clients", "A" * 8000], ["day", "1763300000"], ["traffic"], ["country-set", "kz"], ["app-me", "172.16.17.14"], ["app-exits"], ["app-exit", "172.16.17.14", "auto"], ["app-filter", "172.16.17.14", "pro"], ["app-route", "172.16.17.14", "all"], ["rule-route", "eyJjaGFuZ2VzIjogW119"], ["rules-get"], ["exit-country", "3", "nl"], ["exit-country", "3", "auto"],
-              ["exit-mode", "3", "apply"], ["exits-agents"], ["exit-role", "3", "edge"], ["exit-role-set", "3", "exit"], ["qr", "ann"]]
+              ["exit-mode", "3", "apply"], ["exits-agents"], ["exit-role", "3", "edge"], ["exit-role-set", "3", "exit"], ["qr", "ann"],
+              ["dns-update", "ann", "eyJjbG9zZWQiOiB0cnVlfQ=="], ["dns-usage", "ann"], ["dns-usage", "ann", "eyJvbmx5IjogImFwaSJ9"], ["dns-add", "ann", "eyJvbmx5IjogImFwaSJ9"]]
     ok(all(commands.parse(case).to_args() == case for case in valid), "пропущенный запрос передаётся команде теми же аргументами, что пришли")
     ok({command.value for command in commands.REQUESTS} == {case[0] for case in valid}, "у каждой команды сокета есть своя модель, и каждая встретилась в выборке",
        sorted({command.value for command in commands.REQUESTS} - {case[0] for case in valid}))

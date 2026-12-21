@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from awgscale.agent.commands import AUTO_COUNTRY, AUTO_EXIT, AUTO_FILTER, NO_TERM, Command, RouteChoice, RuleRoute, Switch
+from awgscale.agent.dns.models import DeviceState
 from awgscale.agent.shares import shares_percent
 from awgscale.agent.users.models import NO_DOH
 from awgscale.core.nodes import ExitRole, NodeMode
@@ -163,6 +164,16 @@ def _sites(before: Before, reply: Reply) -> Sentence:
     return _sentence(parts, SHOWN_SITE_CHANGES)
 
 
+def _dns_state_words(reply: Reply) -> str:
+    state = reply.get("state")
+    if state == DeviceState.CLOSED:
+        return " — закрыт"
+    if state == DeviceState.EXPIRED:
+        return " — срок вышел"
+    expires = reply.get("expires")
+    return f" — действует до {str(expires)[:10]}" if expires else " — действует"
+
+
 def describe(arguments: Sequence[str], before: Before, reply: Reply) -> Sentence:
     """→ (the sentence for the journal, or None when this answer is not worth one; whether it is bad news).
     `arguments` are the command as it was asked; `before` is the list it changed, as it was."""
@@ -184,6 +195,8 @@ def describe(arguments: Sequence[str], before: Before, reply: Reply) -> Sentence
         return f"DNS без VPN: выдан код «{arguments[1]}»", False
     if command == Command.DNS_REMOVE:
         return f"DNS без VPN: отозван код «{arguments[1]}»", False
+    if command == Command.DNS_UPDATE:
+        return f"DNS без VPN: изменён код «{arguments[1]}»" + _dns_state_words(reply), False
     if command in (Command.BLOCK_SET, Command.BLOCK_LISTS):
         return "Изменены блокировки", False
     if command == Command.EXIT_ADD:

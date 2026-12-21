@@ -619,7 +619,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -839,7 +844,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -1178,7 +1188,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -1401,12 +1416,22 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ],
      [
       "tok2",
       "phone",
-      1700000009
+      1700000009,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -1629,12 +1654,22 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ],
      [
       "tok2",
       "phone",
-      1700000009
+      1700000009,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -1857,12 +1892,22 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ],
      [
       "tok2",
       "phone",
-      1700000009
+      1700000009,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -2078,12 +2123,22 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ],
      [
       "tok2",
       "phone",
-      1700000009
+      1700000009,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -2290,12 +2345,22 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ],
      [
       "tok2",
       "phone",
-      1700000009
+      1700000009,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -2872,7 +2937,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -3091,7 +3161,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -3313,7 +3388,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -3569,7 +3649,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -3824,7 +3909,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -4095,7 +4185,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -4366,7 +4461,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -4604,7 +4704,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -4839,7 +4944,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -5066,7 +5176,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -5288,7 +5403,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -5537,7 +5657,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -5775,7 +5900,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -5997,7 +6127,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -6219,7 +6354,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -6468,7 +6608,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -6689,7 +6834,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -6928,7 +7078,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -7169,7 +7324,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -7461,7 +7621,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -7712,7 +7877,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -7932,7 +8102,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -8153,7 +8328,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -8374,7 +8554,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [
@@ -8599,7 +8784,12 @@
      [
       "tok1",
       "tv",
-      1700000003
+      1700000003,
+      false,
+      null,
+      null,
+      null,
+      "panel"
      ]
     ],
     "site_groups": [

@@ -114,6 +114,8 @@ class Command(StrEnum):
     DNS_LIST = "dns-list"
     DNS_ADD = "dns-add"
     DNS_REMOVE = "dns-remove"
+    DNS_UPDATE = "dns-update"
+    DNS_USAGE = "dns-usage"
     INVITE_LIST = "invite-list"
     INVITE_ADD = "invite-add"
     INVITE_REMOVE = "invite-remove"
@@ -420,12 +422,28 @@ class DnsAdd(CommandRequest):
     command = Command.DNS_ADD
 
     name: UserName = Field(description="Name of the new smart-DNS device")
+    payload: SmallPayload | None = Field(default=None, description="Base64 of JSON (dns.models.DeviceOptions): the buyer, the end, the address limit, who makes it")
 
 
 class DnsRemove(CommandRequest):
     command = Command.DNS_REMOVE
 
     name: UserName = Field(description="The device whose address is revoked")
+    payload: SmallPayload | None = Field(default=None, description="Base64 of JSON (dns.models.DeviceScope): only a code of this source")
+
+
+class DnsUpdate(CommandRequest):
+    command = Command.DNS_UPDATE
+
+    name: UserName = Field(description="The device to change")
+    payload: SmallPayload = Field(description="Base64 of JSON (dns.models.DeviceChanges): only the keys sent change")
+
+
+class DnsUsage(CommandRequest):
+    command = Command.DNS_USAGE
+
+    name: UserName = Field(description="The device whose use by day is asked")
+    payload: SmallPayload | None = Field(default=None, description="Base64 of JSON (dns.models.DeviceScope): only a code of this source")
 
 
 class InviteAdd(CommandRequest):
@@ -577,7 +595,7 @@ REQUESTS: dict[Command, type[CommandRequest]] = {
     model.command: model
     for model in (
         State, Clients, DayTraffic, Traffic, Journal, Add, Remove, Expire, Qr, Diag, Suspend, UserExit, UgroupsGet, UgroupsSet, SpacesGet, SpacesSet,
-        SitesGet, SitesSet, SitesRefresh, ModeSet, Check, Probe, BlockGet, BlockSet, BlockLists, DnsList, DnsAdd, DnsRemove,
+        SitesGet, SitesSet, SitesRefresh, ModeSet, Check, Probe, BlockGet, BlockSet, BlockLists, DnsList, DnsAdd, DnsRemove, DnsUpdate, DnsUsage,
         InviteList, InviteAdd, InviteRemove, InviteInfo, InviteRedeem, ExitsGet, ExitAdd, ExitAttach, ExitRename, ExitRemove,
         ExitUpdate, ExitCountry, ExitMode, ExitRoleStart, ExitRoleSet, ExitsAgents, WeightsSet, CountrySet, AppMe, AppExits, AppOwners, AppExit, AppFilter,
         AppRoute,
