@@ -247,7 +247,7 @@ sed "s|__DOMAIN__|$DOMAIN|g; s|__ALLOW__|$allow_yaml|" "$HERE/stack/traefik/dyna
 has bot && "${SSH[@]}" entry "umask 077; cat > $R/bot/token.next; if cmp -s $R/bot/token.next $R/bot/token; then rm -f $R/bot/token.next; else cat $R/bot/token.next > $R/bot/token; rm -f $R/bot/token.next; fi" < "$HERE/panel/.bot-token"
 admin_id=
 if has bot; then admin_id=$(tr -dc 0-9 < "$HERE/bot/admin-id"); fi
-"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nGEODNS_ZONES=%s\nGEODNS_NAMESERVERS=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' '$GEODNS_ZONES' '${GEODNS_NAMESERVERS:-}' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
+"${SSH[@]}" entry "umask 077; printf 'COMPOSE_PROFILES=%s\nBOT_ADMIN_ID=%s\nDOMAIN=%s\nDNS_STATIC=%s\nEDGE_HOST=%s\nGEODNS_ZONES=%s\nGEODNS_NAMESERVERS=%s\nSHOP_WALLET=%s\nSHOP_PLANS=%s\nPROXY_IP=%s\nJOURNAL_GID=%s\n' '$PROFILES' '$admin_id' '$DOMAIN' '$DNS_STATIC' '$EDGE_HOST' '$GEODNS_ZONES' '${GEODNS_NAMESERVERS:-}' '${SHOP_WALLET:-}' '${SHOP_PLANS:-}' \"\$(ip -4 route get 1.0.0.0 | grep -oP 'src \\K\\S+')\" \"\$(getent group systemd-journal | cut -d: -f3)\" > $R/.env.next; grep -q 'PROXY_IP=[0-9]' $R/.env.next && grep -q 'JOURNAL_GID=[0-9]' $R/.env.next \
     && if cmp -s $R/.env.next $R/.env; then rm -f $R/.env.next; else mv -f $R/.env.next $R/.env; fi"
 
 if [[ -z "${SERVICES// /}" ]]; then
