@@ -26,6 +26,8 @@ class Listener:
                 await self.__commands.on_message(update.message)
             elif update.callback_query is not None:
                 await self.__commands.on_callback(update.callback_query)
+            elif update.pre_checkout_query is not None:
+                await self.__commands.on_pre_checkout(update.pre_checkout_query)
         except Exception:
             log.exception("update %s", update.update_id)
 

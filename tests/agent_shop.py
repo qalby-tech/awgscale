@@ -126,6 +126,17 @@ def main():
     run(shop.scanned(ShopScanned(payload=packed({"block": 123456}))))
     shown = run(shop.orders(ShopOrders()))
     ok(shown.scanned == 123456 and len(shown.orders) == 35 and all(isinstance(o["amount"], str) for o in shown.orders), "список заказов окна и последний просмотренный блок", (shown.scanned, len(shown.orders)))
+    print("\n— звёзды Telegram")
+    stars = run(shop.order(ShopOrder(payload=packed({"customer": 77, "plan": "1m", "days": 30, "price": 250, "step": 1, "start_block": 0,
+                                                     "due_minutes": 30, "method": "stars"})))).order
+    ok(stars["amount"] == "250" and stars["method"] == "stars", "заказ за звёзды: ровно цена, без уникальной части", stars)
+    ok(refused(shop.pay(ShopPay(payload=packed({"order": stars["id"], "tx": "0x" + "d" * 64, "log_index": 0, "ip_limit": 3})))) == "этот заказ оплачивается другим способом"
+       and refused(shop.pay(ShopPay(payload=packed({"order": first["id"], "tx": "stxCharge-1", "log_index": 0, "ip_limit": 3})))) == "этот заказ оплачивается другим способом",
+       "перевод в сети не оплачивает заказ за звёзды, и наоборот")
+    ok(refused(shop.pay(ShopPay(payload=packed({"order": stars["id"], "tx": "stxCharge-1", "log_index": 0, "ip_limit": 3, "amount": 200})))) == "оплачено не столько, сколько стоит заказ",
+       "звёзд меньше цены — отказ")
+    starred = run(shop.pay(ShopPay(payload=packed({"order": stars["id"], "tx": "stxCharge-1", "log_index": 0, "ip_limit": 3, "amount": 250}))))
+    ok(starred.name == f"tg77_{stars['id']}" and starred.order["state"] == "paid" and starred.order["tx"] == "stxCharge-1", "оплата звёздами: код выдан", starred)
     run(store.close())
     print(f"\n{PASS} of {PASS + FAIL} checks passed")
     return 1 if FAIL else 0

@@ -185,7 +185,7 @@ from awgscale.bot.agent import Agent  # noqa: E402
 from awgscale.bot.chain import Chain  # noqa: E402
 from awgscale.bot.shop import DESCRIPTION, SHORT_DESCRIPTION, Shop  # noqa: E402
 from awgscale.bot.commands import MENU, Commands, invite_request  # noqa: E402
-from awgscale.bot.models import Bucket, CallbackQuery, Message, State, Stats  # noqa: E402
+from awgscale.bot.models import Bucket, CallbackQuery, Message, PreCheckoutQuery, State, Stats  # noqa: E402
 from awgscale.bot.settings import BotSettings, get_settings  # noqa: E402
 from awgscale.bot.stats import Sampler, StatsFile  # noqa: E402
 from awgscale.bot.telegram import Admin, Telegram  # noqa: E402
@@ -876,8 +876,8 @@ def t_process():
        and menu == [m.model_dump() for m in MENU] and [m["command"] for m in menu] == ["status", "users", "add", "key", "del", "invite", "report", "shop", "paid"],
        "меню Telegram: команды админа — только в чате админа; остальным (магазин закрыт) — пусто", menus)
     polls = TG.sent("getUpdates")
-    ok(polls[0]["allowed_updates"] == ["message", "callback_query"] and "offset" not in polls[0] and wait_for(lambda: any(c.get("offset") == 42 for c in TG.sent("getUpdates"))),
-       "обновления: только сообщения и кнопки; после обработанного — запрос со следующего номера", polls[0])
+    ok(polls[0]["allowed_updates"] == ["message", "callback_query", "pre_checkout_query"] and "offset" not in polls[0] and wait_for(lambda: any(c.get("offset") == 42 for c in TG.sent("getUpdates"))),
+       "обновления: сообщения, кнопки и вопрос перед оплатой; после обработанного — запрос со следующего номера", polls[0])
     ok(wait_for(lambda: AG.commands().count(["journal"]) >= 2 and AG.commands().count(["state"]) >= 4), "задания по расписанию идут: взгляд на каскад и замер счётчиков", AG.commands()[:8])
     ok(wait_for(lambda: os.path.exists(os.path.join(DATA, "stats.json"))), "счётчики пишутся в файл")
     TG.fail = {"getUpdates"}
@@ -974,7 +974,8 @@ def transfer_log(amount, block, tx="0x" + "a" * 64, index=7):
 
 def t_shop():
     print("\n— магазин: экраны покупателя, заказ, оплата в сети")
-    bot = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}", shop_updates_per_minute=1000)
+    bot = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}", shop_verify_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}",
+              shop_updates_per_minute=1000)
     AG.asked.clear()
     sent = bot.say("/start", sender=STRANGER, chat=STRANGER)
     ok(len(sent) == 1 and sent[0]["chat_id"] == STRANGER and sent[0]["text"].startswith("<b>Тут и там</b>\nБанк — тут") and sent[0]["text"].endswith("От 3 USDT в месяц.")
@@ -989,13 +990,19 @@ def t_shop():
     ok(bot.say("/start", sender=STRANGER, chat=-100500) == [], "в общем чате магазин молчит")
     sent = bot.press("s:b", sender=STRANGER, chat=STRANGER)
     texts = [c.get("text") for c in sent if c["method"] == "sendMessage"]
-    ok(texts == ["<b>Тарифы</b>\n1 месяц — 3 USDT\n3 месяца — 8 USDT\n12 месяцев — 25 USDT"], "тарифы", texts)
+    ok(texts == ["<b>Тарифы</b>\n1 месяц — 3 USDT или 250 ⭐\n3 месяца — 8 USDT или 650 ⭐\n12 месяцев — 25 USDT или 2000 ⭐"], "тарифы: в USDT и в звёздах", texts)
+    sent = bot.press("s:p:1m:-", sender=STRANGER, chat=STRANGER)
+    ok([b["callback_data"] for row in sent[-1]["reply_markup"]["inline_keyboard"] for b in row] == ["s:u:1m:-", "s:x:1m:-"]
+       and [b["text"] for row in sent[-1]["reply_markup"]["inline_keyboard"] for b in row] == ["3 USDT", "250 ⭐"], "выбор оплаты: USDT или звёзды")
 
     AG.answers["shop-order"] = lambda args: {"ok": True, "order": {"id": "k3x9q2w8", "amount": str(3 * 10**18 + 137 * 10**14),
                                                                    "due_at": "2027-01-01T13:30:00+00:00", "start_block": 1100, "state": "pending"}}
-    sent = bot.press("s:p:1m:-", sender=STRANGER, chat=STRANGER)
+    sent = bot.press("s:u:1m:-", sender=STRANGER, chat=STRANGER)
     asked = decode([a for a in AG.commands() if a[0] == "shop-order"][-1][1])
-    text = [c.get("text") for c in sent if c["method"] == "sendMessage"][0]
+    photo = [c for c in sent if c["method"] == "sendPhoto"][0]
+    text = photo["caption"]
+    ok(photo["files"]["photo"][1][:8] == b"\x89PNG\r\n\x1a\n" and json.loads(photo["reply_markup"])["inline_keyboard"][0][1]["callback_data"] == "s:c:k3x9q2w8",
+       "оплата USDT: QR-код адреса картинкой, текст под ней, «Как оплатить» и «Отменить»")
     ok(asked == {"customer": STRANGER, "plan": "1m", "days": 30, "price": 3 * 10**18, "step": 10**14, "start_block": 1100, "due_minutes": 30},
        "заказ: покупатель, тариф, цена в единицах токена (18 знаков из контракта), блок сети", asked)
     ok("Сумма: <code>3.0137</code>" in text and f"Адрес: <code>{WALLET}</code>" in text and "BNB Smart Chain (BEP-20)" in text and "До: 16:30" in text
@@ -1013,7 +1020,7 @@ def t_shop():
     run(bot.shop.scan())
     pays = [decode(a[1]) for a in AG.commands() if a[0] == "shop-pay"]
     marks = [decode(a[1]) for a in AG.commands() if a[0] == "shop-scanned"]
-    ok(pays == [{"order": "k3x9q2w8", "tx": "0x" + "a" * 64, "log_index": 7, "ip_limit": 3}],
+    ok(pays == [{"order": "k3x9q2w8", "tx": "0x" + "a" * 64, "log_index": 7, "ip_limit": 3, "amount": 3 * 10**18 + 137 * 10**14}],
        "перевод ровно на сумму заказа после его блока — оплата; чужая сумма и перевод раньше заказа — нет", pays)
     ok(marks == [{"block": 1085}], "просмотрено до блока сети минус 15 подтверждений", marks)
     buyer = [c for c in TG.sent("sendMessage") if c["chat_id"] == STRANGER]
@@ -1026,6 +1033,44 @@ def t_shop():
     run(bot.shop.scan())
     ok(not [a for a in AG.commands() if a[0] in ("shop-pay", "shop-scanned")], "сеть недоступна — ничего не отмечено, следующий взгляд продолжит с того же блока")
     CHAIN.down = False
+    second = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}", shop_verify_rpc_url="http://127.0.0.1:9/")
+    AG.asked.clear()
+    run(second.shop.scan())
+    ok(not [a for a in AG.commands() if a[0] in ("shop-pay", "shop-scanned")], "второй узел недоступен — перевод не засчитан, блок не отмечен: один узел оплату не подтверждает")
+
+    print("\n— звёзды Telegram")
+    AG.answers["shop-order"] = lambda args: {"ok": True, "order": {"id": "st4rs000", "amount": "250", "due_at": "2027-01-01T13:30:00+00:00", "start_block": 0,
+                                                                   "state": "pending", "method": "stars"}}
+    AG.asked.clear()
+    sent = bot.press("s:x:1m:-", sender=STRANGER, chat=STRANGER)
+    asked = decode([a for a in AG.commands() if a[0] == "shop-order"][-1][1])
+    invoice = [c for c in sent if c["method"] == "sendInvoice"]
+    ok(asked["method"] == "stars" and asked["price"] == 250 and invoice and invoice[0]["currency"] == "XTR" and invoice[0]["prices"] == [{"label": "1 месяц", "amount": 250}]
+       and invoice[0]["payload"] == "st4rs000" and invoice[0]["chat_id"] == STRANGER, "звёзды: заказ на 250 и счёт в XTR с номером заказа", invoice)
+    star_order = {"id": "st4rs000", "customer": STRANGER, "plan": "1m", "amount": "250", "start_block": 0, "state": "pending", "method": "stars"}
+    AG.answers["shop-orders"] = {"ok": True, "orders": [order, star_order], "scanned": 1085}
+
+    def checkout(total, who=STRANGER, payload="st4rs000"):
+        TG.clear()
+        query = {"id": "pcq1", "from": {"id": who, "is_bot": False, "first_name": "S"}, "currency": "XTR", "total_amount": total, "invoice_payload": payload}
+        run(bot.commands.on_pre_checkout(PreCheckoutQuery.model_validate(query)))
+        return TG.sent("answerPreCheckoutQuery")[0]
+    ok(checkout(250)["ok"] is True, "перед оплатой Telegram спрашивает — свой заказ, та же сумма: да")
+    ok(checkout(200)["ok"] is False and checkout(250, who=STRANGER + 5)["ok"] is False and checkout(250, payload="k3x9q2w8")["ok"] is False,
+       "другая сумма, чужой заказ, заказ на USDT — нет")
+    AG.answers["shop-pay"] = {"ok": True, "order": {**star_order, "state": "paid"}, "name": f"tg{STRANGER}_st4rs000", "token": "tok-stars",
+                              "expires": "2027-01-31T12:00:00+00:00", "extended": False}
+    AG.asked.clear()
+    TG.clear()
+    paid = {"message_id": 6, "date": NOW, "chat": {"id": STRANGER, "type": "private"}, "from": {"id": STRANGER, "is_bot": False, "first_name": "S"},
+            "successful_payment": {"currency": "XTR", "total_amount": 250, "invoice_payload": "st4rs000", "telegram_payment_charge_id": "stxABC123"}}
+    run(bot.commands.on_message(Message.model_validate(paid)))
+    pays = [decode(a[1]) for a in AG.commands() if a[0] == "shop-pay"]
+    ok(pays == [{"order": "st4rs000", "tx": "stxABC123", "log_index": 0, "ip_limit": 3, "amount": 250}], "оплата звёздами: заказ оплачен номером платежа Telegram", pays)
+    ok([c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == STRANGER] == ["<b>Оплачено</b>\nДо: 31.01.2027\nСсылка: <code>https://vpn.example/dns-query/tok-stars</code>"]
+       and any("250 ⭐" in c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == ADMIN), "покупателю — ссылка, админу — продажа за звёзды")
+    ok(bot.say("/terms", sender=STRANGER, chat=STRANGER)[-1]["text"].startswith("<b>Условия</b>")
+       and bot.say("/paysupport", sender=STRANGER, chat=STRANGER)[-1]["text"].startswith("<b>Помощь с оплатой</b>"), "/terms и /paysupport, как Telegram требует для оплаты звёздами")
 
     print("\n— мои ссылки")
     AG.answers["dns-list"] = {"ok": True, "devices": [
@@ -1057,7 +1102,7 @@ def t_shop():
        and not [c for c in bot.press("s:i:tg1_zzzzzzzz", sender=STRANGER, chat=STRANGER) if c["method"] == "sendDocument"], "чужая ссылка — ни профиля, ни шагов")
     ok("ВАША_ССЫЛКА" in bot.press("s:h:router", sender=STRANGER, chat=STRANGER)[-1]["text"], "общая инструкция роутера: показано, куда вставить ссылку")
     AG.asked.clear()
-    bot.press(f"s:p:3m:tg{STRANGER}_k3x9q2w8", sender=STRANGER, chat=STRANGER)
+    bot.press(f"s:u:3m:tg{STRANGER}_k3x9q2w8", sender=STRANGER, chat=STRANGER)
     ok(decode([a for a in AG.commands() if a[0] == "shop-order"][-1][1]).get("code") == f"tg{STRANGER}_k3x9q2w8", "продление — заказ на свою ссылку (агент проверит, чья она)")
 
     print("\n— поддержка, частота, админ")

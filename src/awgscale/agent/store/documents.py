@@ -99,6 +99,8 @@ def schema() -> list[str]:
         "amount numeric(78, 0) NOT NULL, code text, created_at timestamptz NOT NULL, due_at timestamptz NOT NULL, start_block bigint NOT NULL, "
         "state text NOT NULL, paid_at timestamptz, tx text, log_index integer, issued text, UNIQUE (tx, log_index))",
         "CREATE INDEX IF NOT EXISTS shop_orders_created ON shop_orders (created_at)",
+        # how an order is paid: USDT on the chain, or Telegram Stars
+        "ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS method text NOT NULL DEFAULT 'usdt'",
     ]
     for table in TABLES.values():
         typed = "".join(f", {column.name} {SQL_TYPES[column.type]}" for column in table.columns)

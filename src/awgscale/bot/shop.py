@@ -21,8 +21,10 @@ from typing import Any
 
 from .agent import Agent, AgentError
 from .chain import Chain, ChainError, Transfer
+from awgscale.service.qr import qr_png
+
 from .format import escaped
-from .models import CallbackQuery, Message
+from .models import CallbackQuery, Message, PreCheckoutQuery
 from .settings import BotSettings, Plan
 from .setup import DEVICE_BUTTONS, PROFILE_DEVICES, Device, setup_text
 from .telegram import Admin, Attachment, Button, Keyboard, Telegram, TelegramError
@@ -41,6 +43,13 @@ PROFILE_TYPE = "com.apple.dnsSettings.managed"
 WHEN_FORMAT = "%d.%m.%Y %H:%M"
 DAY_FORMAT = "%d.%m.%Y"
 FAILED = "Не получилось. Попробуйте позже."
+TERMS = (
+    "<b>Условия</b>\n"
+    "• Вы покупаете личную ссылку DNS на выбранный срок: одно устройство или один роутер.\n"
+    "• Через неё открываются сервисы из нашего списка. Ресурсы, ограниченные в России по закону, в него не входят.\n"
+    "• Сервисы — чужие: если сервис сам что-то поменяет, мы не всегда сможем это исправить.\n"
+    "• Не заработало в первые 24 часа и мы не помогли — вернём оплату. Напишите /paysupport."
+)
 # what Telegram shows of the bot before /start: in the chat (up to 512) and on its profile and in shares (up to 120)
 DESCRIPTION = (
     "Тут и там: банк — тут, ChatGPT — там. Одновременно, без VPN.\n\n"
@@ -54,6 +63,8 @@ SHORT_DESCRIPTION = "Банк — тут, ChatGPT — там. Одновреме
 
 
 class Action(StrEnum):
+    USDT = "u"
+    STARS = "x"
     SETUP = "n"
     DEVICE = "d"
     MENU = "m"
@@ -64,6 +75,16 @@ class Action(StrEnum):
     IOS = "i"
     HELP = "h"
     CANCEL = "c"
+
+
+class PaymentMethod(StrEnum):
+    USDT = "usdt"
+    STARS = "stars"
+
+
+STARS_CURRENCY = "XTR"
+STARS = "⭐"
+QR_NAME = "wallet.png"
 
 
 class OrderState(StrEnum):
@@ -90,10 +111,11 @@ TOPICS = {
         "1. Купите USDT на бирже или через P2P.\n"
         "2. Выберите вывод USDT, сеть <b>BNB Smart Chain (BEP-20)</b>.\n"
         "3. Вставьте адрес из бота.\n"
-        "4. Сумма к зачислению — <b>ровно</b> как в боте. Комиссию биржи добавьте сверху.\n"
+        "4. Сумма к зачислению — <b>ровно</b> как в боте. Комиссию биржи добавьте сверху. Адрес можно отсканировать с QR-кода.\n"
         "5. Ссылка придёт сама, обычно за 1–5 минут.\n\n"
         "Другая сеть (TRC-20, TON, ERC-20) — деньги не дойдут.\n"
-        "Пришло не ровно? Напишите сюда номер транзакции — проверим вручную."
+        "Пришло не ровно? Напишите сюда номер транзакции — проверим вручную.\n\n"
+        "<b>Звёздами</b>: выберите «⭐» — оплата прямо в Telegram, ссылка придёт сразу."
     ),
     Topic.QUESTIONS: (
         "<b>Вопросы</b>\n"
@@ -206,6 +228,12 @@ class Shop:
         if message.from_user is None or not self.__allowed(message.from_user.id):
             return
         text = (message.text or "").strip()
+        if text.startswith("/paysupport"):
+            await self.__send(message.chat.id, "<b>Помощь с оплатой</b>\nНапишите сюда, что случилось, и номер заказа или транзакции — ответим здесь.")
+            return
+        if text.startswith("/terms"):
+            await self.__send(message.chat.id, TERMS)
+            return
         if text and not text.startswith("/"):
             await self.__admin.notify(f"<b>Покупатель</b> <code>{message.from_user.id}</code>\n{escaped(text)}")
             await self.__send(message.chat.id, "Передано в поддержку — ответим здесь.", self.__menu_keyboard())
@@ -231,7 +259,11 @@ class Shop:
         elif action == Action.EXTEND and len(arguments) == 1:
             await self.__plans(chat, arguments[0])
         elif action == Action.PLAN and len(arguments) == 2:
+            await self.__methods(chat, user, arguments[0], arguments[1])
+        elif action == Action.USDT and len(arguments) == 2:
             await self.__order(chat, user, arguments[0], None if arguments[1] == NO_CODE else arguments[1])
+        elif action == Action.STARS and len(arguments) == 2:
+            await self.__stars_order(chat, user, arguments[0], None if arguments[1] == NO_CODE else arguments[1])
         elif action == Action.LINKS:
             await self.__links(chat, user)
         elif action == Action.IOS and len(arguments) == 1:          # the button under older messages
@@ -266,10 +298,80 @@ class Shop:
         )
 
     async def __plans(self, chat: int, code: str | None) -> None:
-        lines = [f"{plan_name(plan)} — {format(plan.price.normalize(), 'f')} USDT" for plan in self.__settings.shop_plans]
+        lines = [
+            f"{plan_name(plan)} — {format(plan.price.normalize(), 'f')} USDT" + (f" или {plan.stars} {STARS}" if plan.stars else "")
+            for plan in self.__settings.shop_plans
+        ]
         buttons = [Button(text=short_name(plan), callback_data=callback(Action.PLAN, plan.id, code or NO_CODE)) for plan in self.__settings.shop_plans]
         title = "Продление" if code else "Тарифы"
         await self.__send(chat, f"<b>{title}</b>\n" + "\n".join(lines), Keyboard(inline_keyboard=[buttons]))
+
+    async def __methods(self, chat: int, user: int, plan_id: str, code: str) -> None:
+        """How to pay for the plan: USDT, or Stars where the plan has a Stars price."""
+        plan = self.__plan(plan_id)
+        if plan is None or len(code) > 32:
+            return
+        if plan.stars is None:
+            await self.__order(chat, user, plan_id, None if code == NO_CODE else code)
+            return
+        await self.__send(chat, f"<b>Оплата</b>\nТариф: {plan_name(plan)}", Keyboard(inline_keyboard=[[
+            Button(text=f"{format(plan.price.normalize(), 'f')} USDT", callback_data=callback(Action.USDT, plan.id, code)),
+            Button(text=f"{plan.stars} {STARS}", callback_data=callback(Action.STARS, plan.id, code)),
+        ]]))
+
+    async def __stars_order(self, chat: int, user: int, plan_id: str, code: str | None) -> None:
+        """An order paid in Telegram Stars: an invoice in the chat; Telegram asks before it takes the Stars."""
+        plan = self.__plan(plan_id)
+        if plan is None or plan.stars is None or (code is not None and len(code) > 32):
+            return
+        asked: dict[str, Any] = {"customer": user, "plan": plan.id, "days": plan.days, "price": plan.stars, "step": 1, "start_block": 0,
+                                 "due_minutes": self.__settings.shop_order_minutes, "method": PaymentMethod.STARS.value}
+        if code is not None:
+            asked["code"] = code
+        try:
+            order = (await self.__agent.ask("shop-order", packed(asked)))["order"]
+            await self.__telegram.send_invoice(chat, f"Тут и там — {plan_name(plan)}", "Личная ссылка DNS: сервисы, ушедшие из России, без VPN.",
+                                               str(order["id"]), plan_name(plan), plan.stars)
+        except AgentError as e:
+            await self.__send(chat, sentence(escaped(e.reason(FAILED))))
+        except TelegramError as e:
+            log.warning("cannot send an invoice: %s", e)
+            await self.__send(chat, FAILED)
+
+    async def __order_of(self, order_id: str) -> dict[str, Any] | None:
+        orders = (await self.__agent.ask("shop-orders")).get("orders", [])
+        return next((order for order in orders if order.get("id") == order_id), None)
+
+    async def on_pre_checkout(self, query: PreCheckoutQuery) -> None:
+        """Telegram asks before it takes the Stars: yes only for the buyer's own order, waiting, of that very amount."""
+        error: str | None = "Заказ устарел. Оформите новый."
+        try:
+            order = await self.__order_of(query.invoice_payload)
+        except AgentError:
+            order = None
+            error = FAILED
+        if (order is not None and order.get("method") == PaymentMethod.STARS and order.get("state") == OrderState.PENDING
+                and int(order["customer"]) == query.from_user.id and int(order["amount"]) == query.total_amount and query.currency == STARS_CURRENCY):
+            error = None
+        try:
+            await self.__telegram.answer_pre_checkout_query(query.id, error)
+        except TelegramError as e:
+            log.warning("cannot answer a pre-checkout question: %s", e)
+
+    async def on_successful_payment(self, message: Message) -> None:
+        """Stars taken: the code is issued, as for a transfer on the chain."""
+        payment = message.successful_payment
+        if payment is None or payment.currency != STARS_CURRENCY:
+            return
+        try:
+            order = await self.__order_of(payment.invoice_payload)
+        except AgentError:
+            order = None
+        if order is None:
+            await self.__admin.notify(f"Магазин: оплата {payment.total_amount} {STARS} без заказа (<code>{escaped(payment.invoice_payload)}</code>) — "
+                                      f"проверьте и верните: <code>{escaped(payment.telegram_payment_charge_id)}</code>")
+            return
+        await self.__paid(order, payment.telegram_payment_charge_id, 0, payment.total_amount, f"{payment.total_amount} {STARS}")
 
     async def __order(self, chat: int, user: int, plan_id: str, code: str | None) -> None:
         plan = self.__plan(plan_id)
@@ -293,8 +395,7 @@ class Shop:
             await self.__send(chat, sentence(escaped(e.reason(FAILED))))
             return
         due = self.__local(datetime.fromisoformat(order["due_at"])).strftime("%H:%M")
-        await self.__send(
-            chat,
+        text = (
             "<b>Оплата</b>\n"
             f"Тариф: {plan_name(plan)}\n"
             "Сеть: BNB Smart Chain (BEP-20)\n"
@@ -302,12 +403,19 @@ class Shop:
             f"Сумма: <code>{token_amount(int(order['amount']), decimals)}</code>\n"
             f"Адрес: <code>{self.__settings.shop_wallet}</code>\n"
             f"До: {due}\n\n"
-            "Дойти должно ровно столько. Комиссию добавьте сверху.",
-            Keyboard(inline_keyboard=[[
-                Button(text="Как оплатить", callback_data=callback(Action.HELP, Topic.PAY)),
-                Button(text="Отменить", callback_data=callback(Action.CANCEL, order["id"])),
-            ]]),
+            "Дойти должно ровно столько. Комиссию добавьте сверху."
         )
+        keyboard = Keyboard(inline_keyboard=[[
+            Button(text="Как оплатить", callback_data=callback(Action.HELP, Topic.PAY)),
+            Button(text="Отменить", callback_data=callback(Action.CANCEL, order["id"])),
+        ]])
+        # the address as a QR code too: a wallet's camera reads it; the amount is typed, exactly as written
+        picture = Attachment(name=QR_NAME, content=base64.b64decode(qr_png(self.__settings.shop_wallet)))
+        try:
+            await self.__telegram.send_photo(chat, picture, text, keyboard)
+        except TelegramError as e:
+            log.warning("cannot send the payment's QR code: %s", e)
+            await self.__send(chat, text, keyboard)
 
     async def __own_links(self, user: int) -> list[dict[str, Any]]:
         listed = await self.__agent.ask("dns-list")
@@ -384,11 +492,12 @@ class Shop:
 
     # ── payments ─────────────────────────────────────────────────────────────
 
-    async def __paid(self, order: dict[str, Any], transfer: Transfer) -> bool:
-        """The order is paid: the agent issues or extends the code, the buyer and the admin are told. → False when the agent said no."""
+    async def __paid(self, order: dict[str, Any], tx: str, log_index: int, amount: int, shown: str) -> bool:
+        """The order is paid (a transfer on the chain, or Stars): the agent issues or extends the code, the buyer
+        and the admin are told. → False when the agent said no."""
         try:
-            paid = await self.__agent.ask("shop-pay", packed({"order": order["id"], "tx": transfer.tx, "log_index": transfer.log_index,
-                                                              "ip_limit": self.__settings.shop_ip_limit}))
+            paid = await self.__agent.ask("shop-pay", packed({"order": order["id"], "tx": tx, "log_index": log_index,
+                                                              "ip_limit": self.__settings.shop_ip_limit, "amount": amount}))
         except AgentError as e:
             log.warning("the order %s is paid but the agent says no: %s", order["id"], e.reason("?"))
             await self.__admin.notify(f"Магазин: заказ <code>{order['id']}</code> оплачен, но код не выдан: {escaped(e.reason('ошибка'))}")
@@ -406,10 +515,9 @@ class Shop:
                 Button(text="Вопросы", callback_data=callback(Action.HELP, Topic.QUESTIONS)),
             ]]),
         )
-        decimals = await self.__chain.decimals()
         await self.__admin.notify(
             f"Магазин: {'продление' if paid.get('extended') else 'продажа'} — {escaped(order['plan'])}, "
-            f"{token_amount(transfer.amount, decimals)} USDT, покупатель <code>{order['customer']}</code>, код «{escaped(paid['name'])}»"
+            f"{shown}, покупатель <code>{order['customer']}</code>, код «{escaped(paid['name'])}»"
         )
         return True
 
@@ -421,7 +529,8 @@ class Shop:
         try:
             shown = await self.__agent.ask("shop-orders")
             last = await self.__chain.head() - self.__settings.shop_confirmations
-            open_orders = [order for order in shown.get("orders", []) if order.get("state") in (OrderState.PENDING, OrderState.CANCELLED)]
+            open_orders = [order for order in shown.get("orders", []) if order.get("state") in (OrderState.PENDING, OrderState.CANCELLED)
+                           and order.get("method", PaymentMethod.USDT) == PaymentMethod.USDT]
             scanned = shown.get("scanned")
             if not open_orders:
                 if scanned is None or scanned < last:
@@ -435,7 +544,13 @@ class Shop:
                 upto = min(last, first + self.__settings.shop_scan_span - 1)
                 for transfer in await self.__chain.transfers(first, upto):
                     order = by_amount.get(transfer.amount)
-                    if order is not None and transfer.block >= int(order["start_block"]) and await self.__paid(order, transfer):
+                    if order is None or transfer.block < int(order["start_block"]):
+                        continue
+                    if not await self.__chain.confirmed(transfer):
+                        # the second node does not see it (yet): nothing counts, and this block is looked at again
+                        log.warning("the transfer %s for order %s is not confirmed by the second node", transfer.tx, order["id"])
+                        return
+                    if await self.__paid(order, transfer.tx, transfer.log_index, transfer.amount, await self.__usdt(transfer.amount)):
                         del by_amount[transfer.amount]
                 await self.__agent.ask("shop-scanned", packed({"block": upto}))
                 first = upto + 1
@@ -443,6 +558,9 @@ class Shop:
             log.warning("the chain cannot be looked at: %s", e)
         except AgentError as e:
             log.warning("the agent cannot be asked about the orders: %s", e.reason("?"))
+
+    async def __usdt(self, units: int) -> str:
+        return f"{token_amount(units, await self.__chain.decimals())} USDT"
 
     async def credit(self, order_id: str, tx: str) -> str:
         """The admin's /paid: an order paid by a transfer the look did not match (a wrong amount, say)."""
@@ -459,4 +577,9 @@ class Shop:
         order = next((order for order in orders if order.get("id") == order_id), None)
         if order is None:
             return "Нет такого заказа (или он старше недели)."
-        return "Готово." if await self.__paid(order, transfers[0]) else "Агент отказал — подробности выше."
+        if order.get("method", PaymentMethod.USDT) != PaymentMethod.USDT:
+            return "Этот заказ оплачивается звёздами."
+        transfer = transfers[0]
+        # the admin decides that it pays the order, whatever its amount: the order's own amount is what the agent checks
+        paid = await self.__paid(order, transfer.tx, transfer.log_index, int(order["amount"]), await self.__usdt(transfer.amount))
+        return "Готово." if paid else "Агент отказал — подробности выше."

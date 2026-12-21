@@ -86,7 +86,7 @@ services:
       PANEL_AGENT_SOCKET: /run/vpn-panel/agent.sock
       # the shop (smart-DNS codes for USDT on BNB Smart Chain): open only when the wallet is set
       BOT_SHOP_WALLET: "${SHOP_WALLET:-}"
-      BOT_SHOP_PLANS: "${SHOP_PLANS:-1m:30:3,3m:90:8,12m:365:25}"
+      BOT_SHOP_PLANS: "${SHOP_PLANS:-1m:30:3:250,3m:90:8:650,12m:365:25:2000}"
     # measured: about 45 MB at rest
     mem_limit: 128m
     read_only: true

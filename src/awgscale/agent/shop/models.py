@@ -12,12 +12,18 @@ from ..dns.models import MAX_IP_LIMIT
 
 MAX_DAYS = 3660
 MAX_DUE_MINUTES = 24 * 60
-# a transaction's hash on the chain:   0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060
-TX_PATTERN = r"^0x[0-9a-f]{64}$"
+# what paid an order: a transaction's hash on the chain (0x5c50…2060), or Telegram's charge id of a Stars payment
+TX_PATTERN = r"^(?:0x[0-9a-f]{64}|[A-Za-z0-9_.:-]{1,128})$"
+CHAIN_TX_PATTERN = r"^0x[0-9a-f]{64}$"
 PLAN_PATTERN = r"^[a-z0-9]{1,8}$"
 ORDER_ID_PATTERN = r"^[a-z0-9]{8}$"
 CODE_NAME_PATTERN = r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$"
 Units = Annotated[int, Field(ge=1, lt=10**40)]
+
+
+class PaymentMethod(StrEnum):
+    USDT = "usdt"          # a transfer on BNB Smart Chain of the order's exact amount
+    STARS = "stars"        # Telegram Stars, paid inside Telegram
 
 
 class OrderState(StrEnum):
@@ -43,6 +49,7 @@ class Order(BaseModel):
     tx: str | None = Field(default=None, description="The transfer that paid it")
     log_index: int | None = Field(default=None, description="The transfer's place in its transaction")
     issued: str | None = Field(default=None, description="The code issued or extended for it")
+    method: PaymentMethod = Field(default=PaymentMethod.USDT, description="How it is paid")
 
     @classmethod
     def of(cls, record: dict[str, Any]) -> Order:
@@ -53,6 +60,7 @@ class Order(BaseModel):
         record = self.model_dump()
         record["amount"] = Decimal(self.amount)
         record["state"] = self.state.value
+        record["method"] = self.method.value
         return record
 
     def wire(self) -> dict[str, Any]:
@@ -74,6 +82,7 @@ class OrderRequest(BaseModel):
     start_block: int = Field(ge=0, description="The chain's latest block now")
     due_minutes: int = Field(ge=1, le=MAX_DUE_MINUTES, description="For how long the order waits")
     code: Annotated[str, Field(pattern=CODE_NAME_PATTERN)] | None = Field(default=None, description="The buyer's code to extend; none: a new one")
+    method: PaymentMethod = Field(default=PaymentMethod.USDT, description="How it is paid; Stars: the price exactly, no unique part")
 
 
 class PaymentRequest(BaseModel):
@@ -85,6 +94,7 @@ class PaymentRequest(BaseModel):
     tx: Annotated[str, Field(pattern=TX_PATTERN)] = Field(description="The transfer's transaction")
     log_index: int = Field(ge=0, description="The transfer's place in it")
     ip_limit: int = Field(ge=1, le=MAX_IP_LIMIT, description="How many addresses a new code may be used from at once")
+    amount: Units | None = Field(default=None, description="What was paid (Stars: the total Telegram reports); must be the order's amount when sent")
 
 
 class CancelRequest(BaseModel):

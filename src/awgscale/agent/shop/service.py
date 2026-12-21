@@ -3,6 +3,7 @@ unique among the orders of the reserve window, so a transfer to the shop's addre
 order it pays. A paid order issues the buyer's code, or extends it, in the same transaction."""
 from __future__ import annotations
 
+import re
 import secrets
 import string
 from datetime import datetime, timedelta
@@ -25,6 +26,7 @@ from ..errors import Refused
 from ..payloads import encode
 from ..store.store import Store
 from .models import (
+    CHAIN_TX_PATTERN,
     CancelRequest,
     Done,
     Order,
@@ -33,6 +35,7 @@ from .models import (
     OrdersShown,
     OrderState,
     Paid,
+    PaymentMethod,
     PaymentRequest,
     ScannedRequest,
 )
@@ -82,9 +85,10 @@ class ShopService:
                 raise Refused("слишком много неоплаченных заказов")
             if asked.code is not None:
                 await self.__buyer_code(asked.code, asked.customer)
-            taken = {order.amount for order in recent}
-            amount = None
-            for _ in range(UNIQUE_TRIES):
+            # USDT: an amount no other order of the window has; Stars: Telegram says which order was paid
+            taken = {order.amount for order in recent if order.method is PaymentMethod.USDT}
+            amount = asked.price if asked.method is PaymentMethod.STARS else None
+            for _ in range(UNIQUE_TRIES if amount is None else 0):
                 candidate = asked.price + (secrets.randbelow(UNIQUE_STEPS) + 1) * asked.step
                 if candidate not in taken:
                     amount = candidate
@@ -102,6 +106,7 @@ class ShopService:
                 due_at=now + timedelta(minutes=asked.due_minutes),
                 start_block=asked.start_block,
                 state=OrderState.PENDING,
+                method=asked.method,
             )
             await tx.shop_put(order.record())
         return OrderMade(order=order.wire())
@@ -129,6 +134,10 @@ class ShopService:
             if record is None:
                 raise Refused("нет такого заказа")
             order = Order.of(record)
+            if (order.method is PaymentMethod.USDT) != bool(re.match(CHAIN_TX_PATTERN, asked.tx)):
+                raise Refused("этот заказ оплачивается другим способом")
+            if asked.amount is not None and asked.amount != order.amount:
+                raise Refused("оплачено не столько, сколько стоит заказ")
             if order.state is OrderState.PAID:
                 if order.tx != asked.tx or order.log_index != asked.log_index or order.issued is None:
                     raise Refused("заказ уже оплачен")

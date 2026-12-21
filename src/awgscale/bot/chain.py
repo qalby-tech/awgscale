@@ -39,9 +39,9 @@ class Chain:
         self.__http = http
         self.__decimals: int | None = None
 
-    async def __call(self, method: str, params: list[Any]) -> Any:
+    async def __call(self, method: str, params: list[Any], url: str | None = None) -> Any:
         try:
-            response = await self.__http.post(self.__settings.shop_rpc_url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=REQUEST_TIMEOUT)
+            response = await self.__http.post(url or self.__settings.shop_rpc_url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=REQUEST_TIMEOUT)
             answer = response.json()
         except (httpx.HTTPError, OSError, ValueError) as e:
             raise ChainError(f"{method}: {type(e).__name__}") from None
@@ -79,9 +79,9 @@ class Chain:
                 log.warning("a transfer the node returned cannot be read")
         return found
 
-    async def receipt(self, tx: str) -> list[Transfer]:
-        """The token's transfers to the shop's address in one transaction (the admin's /paid)."""
-        receipt = await self.__call("eth_getTransactionReceipt", [tx])
+    async def receipt(self, tx: str, url: str | None = None) -> list[Transfer]:
+        """The token's transfers to the shop's address in one transaction (the admin's /paid; the second node's check)."""
+        receipt = await self.__call("eth_getTransactionReceipt", [tx], url)
         wallet = ADDRESS_TOPIC_PAD + self.__settings.shop_wallet[2:].lower()
         found: list[Transfer] = []
         for entry in (receipt or {}).get("logs", []) if isinstance(receipt, dict) else []:
@@ -93,3 +93,13 @@ class Chain:
             except (KeyError, TypeError, ValueError, AttributeError, IndexError):
                 continue
         return found
+
+    async def confirmed(self, transfer: Transfer) -> bool:
+        """Does a second node, of another operator, see this very transfer, deep enough in the chain?
+        A node that lies or is wrong cannot pay an order alone. Raises ChainError when it cannot be asked."""
+        url = self.__settings.shop_verify_rpc_url
+        head = int(await self.__call("eth_blockNumber", [], url), HEX)
+        if transfer.block > head - self.__settings.shop_confirmations:
+            return False
+        seen = await self.receipt(transfer.tx, url)
+        return any(other.log_index == transfer.log_index and other.amount == transfer.amount and other.block == transfer.block for other in seen)

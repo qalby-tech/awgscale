@@ -15,12 +15,13 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 STATS_FILE_NAME = "stats.json"
 # USDT on BNB Smart Chain (BEP-20); its symbol and decimals are read from the contract itself
 USDT_BSC = "0x55d398326f99059fF775485246999027B3197955"
-# a plan as the setting writes it:   3m:90:8   — its id, the days it gives, its price in the token
+# a plan as the setting writes it:   3m:90:8:650   — its id, the days it gives, its price in the token, in Stars (may be left out)
 PLAN_RE = re.compile(
     r"""
     ^(?P<id>[a-z0-9]{1,8}):      # 3m
     (?P<days>[1-9][0-9]{0,3}):   # 90
-    (?P<price>[0-9]+(?:\.[0-9]{1,2})?)\Z   # 8
+    (?P<price>[0-9]+(?:\.[0-9]{1,2})?)   # 8
+    (?::(?P<stars>[1-9][0-9]{0,5}))?\Z   # :650
     """,
     re.VERBOSE,
 )
@@ -37,6 +38,7 @@ class Plan(BaseModel):
     id: str = Field(description="The plan's id, as the buttons carry it")
     days: int = Field(ge=1, description="Days a purchase gives")
     price: Decimal = Field(gt=0, description="Its price in the token (USDT)")
+    stars: int | None = Field(default=None, ge=1, description="Its price in Telegram Stars; none: not sold for Stars")
 
 
 class BotSettings(BaseSettings):
@@ -59,9 +61,14 @@ class BotSettings(BaseSettings):
     shop_token: str = Field(default=USDT_BSC, description="The token buyers pay in (a BEP-20 contract)")
     shop_rpc_url: str = Field(default="https://bsc-rpc.publicnode.com", description="A BNB Smart Chain JSON-RPC node that answers eth_getLogs")
     shop_plans: Annotated[tuple[Plan, ...], NoDecode] = Field(
-        default=(Plan(id="1m", days=30, price=Decimal(3)), Plan(id="3m", days=90, price=Decimal(8)), Plan(id="12m", days=365, price=Decimal(25))),
-        description="The plans, comma separated: id:days:price (1m:30:3,3m:90:8,12m:365:25)",
+        default=(
+            Plan(id="1m", days=30, price=Decimal(3), stars=250),
+            Plan(id="3m", days=90, price=Decimal(8), stars=650),
+            Plan(id="12m", days=365, price=Decimal(25), stars=2000),
+        ),
+        description="The plans, comma separated: id:days:price[:stars] (1m:30:3:250,3m:90:8:650,12m:365:25:2000)",
     )
+    shop_verify_rpc_url: str = Field(default="https://bsc-dataseed.bnbchain.org", description="A second node, of another operator, that must confirm a transfer before it counts")
     shop_confirmations: int = Field(default=15, ge=1, le=200, description="Blocks after a transfer before it counts")
     shop_scan_seconds: float = Field(default=20, gt=0, description="Seconds between two looks at the chain for payments")
     shop_scan_span: int = Field(default=2000, ge=10, le=10000, description="Blocks asked for in one eth_getLogs")
@@ -86,7 +93,8 @@ class BotSettings(BaseSettings):
             match = PLAN_RE.match(written.strip())
             if match is None:
                 raise ValueError(f"a plan is id:days:price, not {written.strip()!r}")
-            plans.append(Plan(id=match["id"], days=int(match["days"]), price=Decimal(match["price"])))
+            stars = int(match["stars"]) if match["stars"] else None
+            plans.append(Plan(id=match["id"], days=int(match["days"]), price=Decimal(match["price"]), stars=stars))
         return tuple(plans)
 
     @property

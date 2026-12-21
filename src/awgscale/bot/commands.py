@@ -11,7 +11,7 @@ from typing import Awaitable, Callable
 
 from .agent import Agent, AgentError
 from .format import escaped
-from .models import CallbackQuery, Group, InviteRequest, Message
+from .models import CallbackQuery, Group, InviteRequest, Message, PreCheckoutQuery
 from .settings import BotSettings
 from .shop import Shop, is_shop_callback
 from .stats import Sampler
@@ -79,7 +79,11 @@ MENU = [
     MenuCommand(command=Command.PAID, description="Засчитать оплату: /paid заказ транзакция"),
 ]
 # what everyone else sees: the shop
-SHOP_MENU = [MenuCommand(command=Command.START, description="Тут и там")]
+SHOP_MENU = [
+    MenuCommand(command=Command.START, description="Тут и там"),
+    MenuCommand(command="paysupport", description="Помощь с оплатой"),
+    MenuCommand(command="terms", description="Условия"),
+]
 # /paid order transaction:   /paid k3x9q2w8 0x5c50…2060
 PAID_RE = re.compile(
     r"""
@@ -151,6 +155,11 @@ class Commands:
         """Admin only, private chat only. Anything else is dropped without a word."""
         admin_id = self.__settings.admin_id
         if message.from_user is None:
+            return
+        if message.successful_payment is not None:
+            # a paid invoice, the admin's own test purchase included: the shop gives what was bought
+            if self.__settings.shop_open and message.chat.id == message.from_user.id:
+                await self.__shop.on_successful_payment(message)
             return
         if message.from_user.id != admin_id:
             # everyone else, in a private chat with the bot, is a buyer
@@ -316,6 +325,10 @@ class Commands:
         )
 
     # ── buttons ──────────────────────────────────────────────────────────────
+
+    async def on_pre_checkout(self, query: PreCheckoutQuery) -> None:
+        """Telegram asks before it takes Stars: only the shop's own orders stand."""
+        await self.__shop.on_pre_checkout(query)
 
     async def on_callback(self, callback: CallbackQuery) -> None:
         private = callback.message is not None and callback.message.chat.id == callback.from_user.id

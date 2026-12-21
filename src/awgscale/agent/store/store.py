@@ -31,7 +31,7 @@ from .documents import (
 CONNECTION_OPTIONS = "-c lock_timeout=20000 -c statement_timeout=60000"
 READY_KEY = "ready"
 DNS_MOVED_KEY = "moved:dns"
-SHOP_FIELDS = ("id", "customer", "plan", "days", "amount", "code", "created_at", "due_at", "start_block", "state", "paid_at", "tx", "log_index", "issued")
+SHOP_FIELDS = ("id", "customer", "plan", "days", "amount", "code", "created_at", "due_at", "start_block", "state", "paid_at", "tx", "log_index", "issued", "method")
 SHOP_COLUMNS = ", ".join(SHOP_FIELDS)
 ERROR_LENGTH = 200
 KEPT_CONNECTIONS = 4          # connections kept open for the next pieces of work, at most

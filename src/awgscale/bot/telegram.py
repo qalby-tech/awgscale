@@ -20,7 +20,8 @@ for chatty in ("httpx", "httpcore"):
 REQUEST_TIMEOUT = 30.0
 POLL_MARGIN = 10.0                 # how much longer than Telegram holds a request for updates the bot waits for it
 PARSE_MODE = "HTML"
-ALLOWED_UPDATES = ("message", "callback_query")
+STARS_CURRENCY = "XTR"
+ALLOWED_UPDATES = ("message", "callback_query", "pre_checkout_query")
 
 
 class TelegramError(Exception):
@@ -38,6 +39,8 @@ class Method(StrEnum):
     SEND_DOCUMENT = "sendDocument"
     EDIT_MESSAGE_TEXT = "editMessageText"
     ANSWER_CALLBACK_QUERY = "answerCallbackQuery"
+    SEND_INVOICE = "sendInvoice"
+    ANSWER_PRE_CHECKOUT_QUERY = "answerPreCheckoutQuery"
 
 
 class Button(BaseModel):
@@ -145,8 +148,22 @@ class Telegram:
             data["reply_markup"] = json.dumps(keyboard.wire(), ensure_ascii=False)
         await self.__call(method, data=data, files={field: (attachment.name, attachment.content)})
 
-    async def send_photo(self, chat_id: int, photo: Attachment, caption: str) -> None:
-        await self.__send_file(Method.SEND_PHOTO, "photo", chat_id, photo, caption)
+    async def send_photo(self, chat_id: int, photo: Attachment, caption: str, keyboard: Keyboard | None = None) -> None:
+        await self.__send_file(Method.SEND_PHOTO, "photo", chat_id, photo, caption, keyboard)
+
+    async def send_invoice(self, chat_id: int, title: str, description: str, payload: str, label: str, stars: int) -> None:
+        """An invoice in Telegram Stars (currency XTR: no payment provider)."""
+        await self.__call(Method.SEND_INVOICE, json={
+            "chat_id": chat_id, "title": title, "description": description, "payload": payload,
+            "currency": STARS_CURRENCY, "prices": [{"label": label, "amount": stars}],
+        })
+
+    async def answer_pre_checkout_query(self, query_id: str, error: str | None = None) -> None:
+        """Yes (no error), or no with the words the buyer sees."""
+        request: dict[str, Any] = {"pre_checkout_query_id": query_id, "ok": error is None}
+        if error is not None:
+            request["error_message"] = error
+        await self.__call(Method.ANSWER_PRE_CHECKOUT_QUERY, json=request)
 
     async def send_document(self, chat_id: int, document: Attachment, caption: str, keyboard: Keyboard | None = None) -> None:
         await self.__send_file(Method.SEND_DOCUMENT, "document", chat_id, document, caption, keyboard)

@@ -52,6 +52,26 @@ class Message(BaseModel):
     from_user: Sender | None = Field(default=None, alias="from", description="Who wrote it")
     text: str | None = Field(default=None, description="The text, when the message has one")
     caption: str | None = Field(default=None, description="The words under a picture or a file")
+    successful_payment: SuccessfulPayment | None = Field(default=None, description="A payment Telegram took for one of the bot's invoices")
+
+
+class SuccessfulPayment(BaseModel):
+    """A payment Telegram took (Stars): the bot gives what was bought."""
+
+    currency: str = Field(description="XTR for Telegram Stars")
+    total_amount: int = Field(description="How much, in Stars")
+    invoice_payload: str = Field(description="What the bot put in the invoice: the order's id")
+    telegram_payment_charge_id: str = Field(description="Telegram's id of the payment: what a refund names")
+
+
+class PreCheckoutQuery(BaseModel):
+    """Telegram asks, before it takes the money, whether the order still stands."""
+
+    id: str = Field(description="Telegram's id of the question, to answer it")
+    from_user: Sender = Field(alias="from", description="Who pays")
+    currency: str = Field(description="XTR for Telegram Stars")
+    total_amount: int = Field(description="How much, in Stars")
+    invoice_payload: str = Field(description="What the bot put in the invoice: the order's id")
 
 
 class CallbackQuery(BaseModel):
@@ -67,6 +87,7 @@ class Update(BaseModel):
     update_id: int = Field(description="Telegram's running number of the update")
     message: Message | None = Field(default=None, description="A new message")
     callback_query: CallbackQuery | None = Field(default=None, description="A pressed button")
+    pre_checkout_query: PreCheckoutQuery | None = Field(default=None, description="Telegram asks whether an order may be paid")
 
 
 class Me(BaseModel):
