@@ -49,6 +49,8 @@ if [ $# -eq 0 ]; then
     echo "── agent_shell.py"
     (cd "$HERE/.." && PG_DSN="host=127.0.0.1 port=$PGPORT dbname=vpn user=vpn connect_timeout=3" PG_PASSWORD=testpw uv run python tests/agent_shell.py | grep -vE '^ok  ') || rc=1
     # sites and routing
+    echo "── agent_shop.py"
+    (cd "$HERE/.." && PG_DSN="host=127.0.0.1 port=$PGPORT dbname=vpn user=vpn connect_timeout=3" PG_PASSWORD=testpw uv run python tests/agent_shop.py | grep -vE '^ok  ') || rc=1
     echo "── agent_sites.py"
     (cd "$HERE/.." && PG_DSN="host=127.0.0.1 port=$PGPORT dbname=vpn user=vpn connect_timeout=3" PG_PASSWORD=testpw uv run python tests/agent_sites.py | grep -vE '^ok  ') || rc=1
     echo "── pg_users.py"

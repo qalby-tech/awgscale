@@ -195,6 +195,10 @@ def describe(arguments: Sequence[str], before: Before, reply: Reply) -> Sentence
         return f"DNS без VPN: выдан код «{arguments[1]}»", False
     if command == Command.DNS_REMOVE:
         return f"DNS без VPN: отозван код «{arguments[1]}»", False
+    if command == Command.SHOP_PAY:
+        order = reply.get("order") or {}
+        what = "продлён код" if reply.get("extended") else "выдан код"
+        return NOTHING if reply.get("already") else (f"Магазин: оплачен заказ {order.get('id')} ({order.get('plan')}) — {what} «{reply.get('name')}»", False)
     if command == Command.DNS_UPDATE:
         return f"DNS без VPN: изменён код «{arguments[1]}»" + _dns_state_words(reply), False
     if command in (Command.BLOCK_SET, Command.BLOCK_LISTS):

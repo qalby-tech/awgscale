@@ -94,6 +94,11 @@ def schema() -> list[str]:
         "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS customer text",
         "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS ip_limit integer",
         f"ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT '{DNS_DEFAULT_SOURCE}'",
+        # the shop's orders: what a buyer asked for, the exact amount that pays it, and what paid it
+        "CREATE TABLE IF NOT EXISTS shop_orders (id text PRIMARY KEY, customer bigint NOT NULL, plan text NOT NULL, days integer NOT NULL, "
+        "amount numeric(78, 0) NOT NULL, code text, created_at timestamptz NOT NULL, due_at timestamptz NOT NULL, start_block bigint NOT NULL, "
+        "state text NOT NULL, paid_at timestamptz, tx text, log_index integer, issued text, UNIQUE (tx, log_index))",
+        "CREATE INDEX IF NOT EXISTS shop_orders_created ON shop_orders (created_at)",
     ]
     for table in TABLES.values():
         typed = "".join(f", {column.name} {SQL_TYPES[column.type]}" for column in table.columns)

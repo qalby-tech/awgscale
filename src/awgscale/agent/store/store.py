@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator, Iterable
 
@@ -30,6 +31,8 @@ from .documents import (
 CONNECTION_OPTIONS = "-c lock_timeout=20000 -c statement_timeout=60000"
 READY_KEY = "ready"
 DNS_MOVED_KEY = "moved:dns"
+SHOP_FIELDS = ("id", "customer", "plan", "days", "amount", "code", "created_at", "due_at", "start_block", "state", "paid_at", "tx", "log_index", "issued")
+SHOP_COLUMNS = ", ".join(SHOP_FIELDS)
 ERROR_LENGTH = 200
 KEPT_CONNECTIONS = 4          # connections kept open for the next pieces of work, at most
 
@@ -88,6 +91,38 @@ class StoreTransaction:
                 record["source"] = source
             devices[token] = record
         return devices
+
+    # ── the shop's orders ────────────────────────────────────────────────────
+
+    async def shop_orders(self, since: datetime) -> list[Record]:
+        """Every order made since then, oldest first."""
+        await self.ready()
+        await self.__cursor.execute(f"SELECT {SHOP_COLUMNS} FROM shop_orders WHERE created_at >= %s ORDER BY created_at, id", (since,))
+        return [dict(zip(SHOP_FIELDS, row)) for row in await self.__cursor.fetchall()]
+
+    async def shop_order(self, order_id: str) -> Record | None:
+        """One order, its row locked until the transaction ends."""
+        await self.ready()
+        await self.__cursor.execute(f"SELECT {SHOP_COLUMNS} FROM shop_orders WHERE id = %s FOR UPDATE", (order_id,))
+        row = await self.__cursor.fetchone()
+        return dict(zip(SHOP_FIELDS, row)) if row else None
+
+    async def shop_payment_used(self, tx: str, log_index: int) -> str | None:
+        """The order this transfer already paid, if any."""
+        await self.ready()
+        await self.__cursor.execute("SELECT id FROM shop_orders WHERE tx = %s AND log_index = %s", (tx, log_index))
+        row = await self.__cursor.fetchone()
+        return row[0] if row else None
+
+    async def shop_put(self, order: Record) -> None:
+        """An order written whole: a new one, or one changed."""
+        await self.ready()
+        marks = ", ".join(["%s"] * len(SHOP_FIELDS))
+        updates = ", ".join(f"{column} = EXCLUDED.{column}" for column in SHOP_FIELDS[1:])
+        await self.__cursor.execute(
+            f"INSERT INTO shop_orders ({SHOP_COLUMNS}) VALUES ({marks}) ON CONFLICT (id) DO UPDATE SET {updates}",
+            tuple(order.get(field) for field in SHOP_FIELDS),
+        )
 
     # ── ordered kinds ────────────────────────────────────────────────────────
 

@@ -32,6 +32,7 @@ from .exits.pins import KeptOnExit, StoredGroupExits
 from .exits.service import ExitServers
 from .exits.working import CompiledExits, StateFiles
 from .dns.service import DnsDevicesService
+from .shop.service import ShopService
 from .dns.store import StoredDevices
 from .handling import Handled
 from .invites.handling import HandledFor
@@ -409,6 +410,11 @@ def get_dns_devices() -> DnsDevicesService:
     return DnsDevicesService(StoredDevices(get_store()), settings.dns_tokens_file, settings.dns_state_file)
 
 
+@lru_cache
+def get_shop() -> ShopService:
+    return ShopService(get_store(), get_dns_devices())
+
+
 # ── users made and removed, and what is kept in step with them ───────────────
 
 @lru_cache
@@ -538,7 +544,7 @@ def get_ledger() -> Ledger:
 # the commands that only read: after any other one the next question is answered from a new look
 READING = frozenset({
     Command.STATE, Command.CLIENTS, Command.DAY, Command.TRAFFIC, Command.JOURNAL, Command.QR, Command.DIAG, Command.UGROUPS_GET,
-    Command.SPACES_GET, Command.SITES_GET, Command.CHECK, Command.PROBE, Command.BLOCK_GET, Command.DNS_LIST, Command.DNS_USAGE, Command.INVITE_LIST,
+    Command.SPACES_GET, Command.SITES_GET, Command.CHECK, Command.PROBE, Command.BLOCK_GET, Command.DNS_LIST, Command.DNS_USAGE, Command.SHOP_ORDERS, Command.INVITE_LIST,
     Command.INVITE_INFO, Command.EXITS_GET, Command.EXITS_AGENTS, Command.APP_ME, Command.APP_EXITS, Command.APP_OWNERS,
 })
 
@@ -593,6 +599,12 @@ def get_dispatcher() -> Dispatcher:
     dispatcher.register(Command.DNS_REMOVE, Handled(devices.remove, journal))
     dispatcher.register(Command.DNS_UPDATE, Handled(devices.update, journal))
     dispatcher.register(Command.DNS_USAGE, Handled(devices.usage))
+    shop = get_shop()
+    dispatcher.register(Command.SHOP_ORDER, Handled(shop.order))
+    dispatcher.register(Command.SHOP_ORDERS, Handled(shop.orders))
+    dispatcher.register(Command.SHOP_PAY, Handled(shop.pay, journal))
+    dispatcher.register(Command.SHOP_CANCEL, Handled(shop.cancel))
+    dispatcher.register(Command.SHOP_SCANNED, Handled(shop.scanned))
     register_spaces_and_invites(dispatcher, journal)
     # sites and routing
     sites = get_sites()

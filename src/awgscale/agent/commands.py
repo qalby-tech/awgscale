@@ -116,6 +116,11 @@ class Command(StrEnum):
     DNS_REMOVE = "dns-remove"
     DNS_UPDATE = "dns-update"
     DNS_USAGE = "dns-usage"
+    SHOP_ORDER = "shop-order"
+    SHOP_ORDERS = "shop-orders"
+    SHOP_PAY = "shop-pay"
+    SHOP_CANCEL = "shop-cancel"
+    SHOP_SCANNED = "shop-scanned"
     INVITE_LIST = "invite-list"
     INVITE_ADD = "invite-add"
     INVITE_REMOVE = "invite-remove"
@@ -439,6 +444,34 @@ class DnsUpdate(CommandRequest):
     payload: SmallPayload = Field(description="Base64 of JSON (dns.models.DeviceChanges): only the keys sent change")
 
 
+class ShopOrder(CommandRequest):
+    command = Command.SHOP_ORDER
+
+    payload: SmallPayload = Field(description="Base64 of JSON (shop.models.OrderRequest): the buyer, the plan, its price, the chain's block")
+
+
+class ShopOrders(NoArguments):
+    command = Command.SHOP_ORDERS
+
+
+class ShopPay(CommandRequest):
+    command = Command.SHOP_PAY
+
+    payload: SmallPayload = Field(description="Base64 of JSON (shop.models.PaymentRequest): the order and the transfer that paid it")
+
+
+class ShopCancel(CommandRequest):
+    command = Command.SHOP_CANCEL
+
+    payload: SmallPayload = Field(description="Base64 of JSON (shop.models.CancelRequest): the order and its buyer")
+
+
+class ShopScanned(CommandRequest):
+    command = Command.SHOP_SCANNED
+
+    payload: SmallPayload = Field(description="Base64 of JSON (shop.models.ScannedRequest): the last block looked at")
+
+
 class DnsUsage(CommandRequest):
     command = Command.DNS_USAGE
 
@@ -596,6 +629,7 @@ REQUESTS: dict[Command, type[CommandRequest]] = {
     for model in (
         State, Clients, DayTraffic, Traffic, Journal, Add, Remove, Expire, Qr, Diag, Suspend, UserExit, UgroupsGet, UgroupsSet, SpacesGet, SpacesSet,
         SitesGet, SitesSet, SitesRefresh, ModeSet, Check, Probe, BlockGet, BlockSet, BlockLists, DnsList, DnsAdd, DnsRemove, DnsUpdate, DnsUsage,
+        ShopOrder, ShopOrders, ShopPay, ShopCancel, ShopScanned,
         InviteList, InviteAdd, InviteRemove, InviteInfo, InviteRedeem, ExitsGet, ExitAdd, ExitAttach, ExitRename, ExitRemove,
         ExitUpdate, ExitCountry, ExitMode, ExitRoleStart, ExitRoleSet, ExitsAgents, WeightsSet, CountrySet, AppMe, AppExits, AppOwners, AppExit, AppFilter,
         AppRoute,

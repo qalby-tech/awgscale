@@ -8,6 +8,8 @@
   "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS customer text",
   "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS ip_limit integer",
   "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'panel'",
+  "CREATE TABLE IF NOT EXISTS shop_orders (id text PRIMARY KEY, customer bigint NOT NULL, plan text NOT NULL, days integer NOT NULL, amount numeric(78, 0) NOT NULL, code text, created_at timestamptz NOT NULL, due_at timestamptz NOT NULL, start_block bigint NOT NULL, state text NOT NULL, paid_at timestamptz, tx text, log_index integer, issued text, UNIQUE (tx, log_index))",
+  "CREATE INDEX IF NOT EXISTS shop_orders_created ON shop_orders (created_at)",
   "CREATE TABLE IF NOT EXISTS site_groups (id text PRIMARY KEY, pos integer NOT NULL, name text, enabled boolean, listed boolean NOT NULL, extra jsonb NOT NULL)",
   "CREATE TABLE IF NOT EXISTS site_group_items (parent_id text NOT NULL REFERENCES site_groups(id) ON DELETE CASCADE, pos integer NOT NULL, value text NOT NULL, PRIMARY KEY (parent_id, pos))",
   "CREATE TABLE IF NOT EXISTS block_groups (id text PRIMARY KEY, pos integer NOT NULL, name text, enabled boolean, listed boolean NOT NULL, extra jsonb NOT NULL)",
