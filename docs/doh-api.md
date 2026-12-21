@@ -38,9 +38,10 @@ request), `queries` (all time), `ips` (how many addresses within the window),
 `admitted` (the proxy lets its address through now), `up`, `down` (bytes the proxy carried).
 
 `up` and `down` are approximate: the proxy sees only an address, and an address shared by two codes
-counts for the one that used it last. A closed or expired code is refused like an unknown one (404
-from the DoH address), and the addresses it had admitted to the proxy lose that for new
-connections at once; a connection already open runs on until it closes.
+counts for the one that used it last. A closed or expired code, or one more address than
+`ip_limit` allows, is answered as by a plain resolver: names resolve, nothing is unblocked, and
+the addresses it had admitted to the proxy lose that for new connections at once (a connection
+already open runs on until it closes). Only a code that does not exist gets 404.
 
 Android's built-in "Private DNS" takes a host name (DoT), not a DoH address with a code in its path:
 on Android the code needs an app that speaks DoH (Intra, Chrome, our app).

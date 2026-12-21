@@ -13,10 +13,11 @@ class Gate:
         self.__sites = sites
         self.__upstream = upstream
 
-    async def resolve(self, message: bytes) -> bytes:
+    async def resolve(self, message: bytes, through_proxy: bool = True) -> bytes:
         """A listed name gets the proxy's address (or, for what is not an A record, nothing);
-        everything else is the resolver's own answer. Raises OSError or struct.error when that cannot be had."""
+        everything else, and everything when not `through_proxy`, is the resolver's own answer.
+        Raises OSError or struct.error when that cannot be had."""
         question = parse_question(message)
-        if question and question.record_type in ANSWERED_TYPES and self.__sites.lists(question.name):
+        if through_proxy and question and question.record_type in ANSWERED_TYPES and self.__sites.lists(question.name):
             return answer(message, question, self.__settings.proxy_ip if question.record_type == RecordType.A else None)
         return await self.__upstream.forward(message)

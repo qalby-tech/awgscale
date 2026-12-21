@@ -363,6 +363,13 @@ def t_files():
     replace(LIST_FILE, LIST)
     write_tokens({"code-tv": "tv_kitchen", "code-pad": "pad"})
     ok(wait(lambda: doh(NEW_PORT, query("example.com"), code="code-new")[0] == 404 and answers(doh(NEW_PORT, query("fresh.example"))[3]) == ["198.51.100.7"], 2), "код отозван, имя убрано — действует сразу")
+    replace(TOKENS_FILE, json.dumps({"tokens": {"code-tv": {"name": "tv_kitchen", "created": 1}, "code-pad": {"name": "pad", "created": 1},
+                                                "code-shut": {"name": "shut", "created": 1, "closed": True}}}))
+    ok(wait(lambda: doh(NEW_PORT, query("fresh.example"), code="code-shut")[0] == 200, 2)
+       and answers(doh(NEW_PORT, query("site.example"), code="code-shut", ip="203.0.113.88")[3]) != [PROXY_IP]
+       and answers(doh(NEW_PORT, query("site.example"), code="code-tv")[3]) == [PROXY_IP],
+       "закрытый код: 200 и простые ответы — имя из списка не идёт через прокси; у рабочего кода идёт")
+    write_tokens({"code-tv": "tv_kitchen", "code-pad": "pad"})
 
 
 def t_proxy():
@@ -486,13 +493,13 @@ def t_parts():
     now = [datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)]
     admission = Admission(settings, clock=lambda: now[0])
     admission.load_codes()
-    ok(not admission.admit("203.0.113.1", None) and not admission.admit("203.0.113.1", "nope") and not admission.proxy_admits("203.0.113.1"), "без кода и с чужим кодом — отказ, прокси адрес не принимает")
-    ok(admission.admit("203.0.113.1", "code-tv") and admission.proxy_admits("203.0.113.1"), "с кодом — принят, и прокси принимает этот адрес")
+    ok(admission.admit("203.0.113.1", None) == "refused" and admission.admit("203.0.113.1", "nope") == "refused" and not admission.proxy_admits("203.0.113.1"), "без кода и с чужим кодом — отказ, прокси адрес не принимает")
+    ok(admission.admit("203.0.113.1", "code-tv") == "full" and admission.proxy_admits("203.0.113.1"), "с кодом — принят, и прокси принимает этот адрес")
     now[0] += datetime.timedelta(hours=5, minutes=59)
     still = admission.proxy_admits("203.0.113.1")
     now[0] += datetime.timedelta(minutes=2)
     ok(still and not admission.proxy_admits("203.0.113.1"), "приём адреса длится 6 часов от последнего обращения, не дольше")
-    ok(admission.admit(STATIC_IP, None) and admission.proxy_admits(STATIC_IP), "адресу из постоянного списка код не нужен")
+    ok(admission.admit(STATIC_IP, None) == "full" and admission.proxy_admits(STATIC_IP), "адресу из постоянного списка код не нужен")
     admission.admit("203.0.113.2", "code-pad")
     asyncio.run(admission.save_state())
     again = Admission(settings, clock=lambda: now[0])
@@ -605,20 +612,20 @@ def t_shop_codes():
     now = [start]
     admission = Admission(settings, clock=lambda: now[0])
     admission.load_codes()
-    ok(admission.admit("198.51.100.1", "c-open") and not admission.admit("198.51.100.2", "c-closed") and not admission.proxy_admits("198.51.100.2"),
-       "закрытый код — отказ, как чужому, и прокси его адрес не пускает")
-    ok(not admission.admit("198.51.100.3", "c-bad"), "код, что не подходит по виду, пропущен — отказ, остальные коды на месте")
-    ok(admission.admit("198.51.100.4", "c-dated") and admission.proxy_admits("198.51.100.4"), "код со сроком до конца срока — работает")
+    ok(admission.admit("198.51.100.1", "c-open") == "full" and admission.admit("198.51.100.2", "c-closed") == "plain" and not admission.proxy_admits("198.51.100.2"),
+       "закрытый код — простые ответы без прокси, и прокси его адрес не пускает")
+    ok(admission.admit("198.51.100.3", "c-bad") == "refused", "код, что не подходит по виду, пропущен — отказ, остальные коды на месте")
+    ok(admission.admit("198.51.100.4", "c-dated") == "full" and admission.proxy_admits("198.51.100.4"), "код со сроком до конца срока — работает")
     now[0] += datetime.timedelta(hours=1)
-    ok(not admission.admit("198.51.100.4", "c-dated") and not admission.proxy_admits("198.51.100.4"),
-       "срок вышел — отказ, и прокси сразу перестаёт пускать адрес, который он допустил")
+    ok(admission.admit("198.51.100.4", "c-dated") == "plain" and not admission.proxy_admits("198.51.100.4"),
+       "срок вышел — простые ответы без прокси, и прокси сразу перестаёт пускать адрес, который он допустил")
     first = admission.admit("203.0.113.71", "c-two")
     second = admission.admit("203.0.113.72", "c-two")
     third = admission.admit("203.0.113.73", "c-two")
     again = admission.admit("203.0.113.71", "c-two")
-    ok(first and second and not third and again, "предел в 2 адреса: третий адрес — отказ, уже знакомые — работают", (first, second, third, again))
+    ok((first, second, third, again) == ("full", "full", "plain", "full"), "предел в 2 адреса: третьему — простые ответы без прокси, уже знакомые — работают", (first, second, third, again))
     now[0] += datetime.timedelta(hours=6, minutes=1)
-    ok(admission.admit("203.0.113.73", "c-two"), "предел считается в окне допуска: через 6 часов место освобождается")
+    ok(admission.admit("203.0.113.73", "c-two") == "full", "предел считается в окне допуска: через 6 часов место освобождается")
     admission.carried("198.51.100.1", 1000, 0)
     admission.carried("198.51.100.1", 0, 5000)
     admission.carried("192.0.2.200", 7, 7)

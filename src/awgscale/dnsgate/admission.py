@@ -1,8 +1,9 @@
 """Who is allowed: the devices' personal codes, and the addresses those codes were seen from.
 
-A code may be closed by hand or past its end: either is refused exactly like a code that does
-not exist, and the addresses it admitted to the proxy lose that at once. A code may also limit
-how many addresses use it within the admission window (allow_hours): one more is refused.
+A code may be closed by hand or past its end: then its device is answered as by any plain resolver
+(nothing is sent through the proxy), and the addresses it admitted to the proxy lose that at once.
+A code may also limit how many addresses use it within the admission window (allow_hours): one
+more is answered plainly too. Only a code that does not exist is refused.
 What each code did is counted by day (requests, and the bytes the proxy carried for its
 addresses) and kept for usage_days."""
 from __future__ import annotations
@@ -11,6 +12,7 @@ import json
 import logging
 import os
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from typing import Callable
 
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError
@@ -23,6 +25,14 @@ log = logging.getLogger("awgscale.dnsgate")
 
 Clock = Callable[[], datetime]
 UNNAMED = "?"
+
+
+class Admit(StrEnum):
+    """How a DoH request is answered."""
+
+    FULL = "full"          # a working code (or an address that needs none): listed names go through the proxy
+    PLAIN = "plain"        # a code closed, over or past its address limit: every name as the plain resolver has it
+    REFUSED = "refused"    # no code, or one that does not exist: 404
 
 
 class Code(BaseModel):
@@ -125,12 +135,16 @@ class Admission:
 
     # ── asking ───────────────────────────────────────────────────────────────
 
-    def admit(self, ip: str, code: str | None) -> bool:
-        """May this DoH request be answered; a valid code also (re)admits its address to the proxy."""
+    def admit(self, ip: str, code: str | None) -> Admit:
+        """How this DoH request is answered; a working code also (re)admits its address to the proxy."""
         entry = self.__codes.get(code) if code else None
         now = self.__clock()
-        if entry is None or not entry.works(now) or not self.__within_limit(entry.name, entry, ip, now):
-            return ip in self.__settings.static_allow
+        if ip in self.__settings.static_allow and (entry is None or not entry.works(now)):
+            return Admit.FULL
+        if entry is None:
+            return Admit.REFUSED
+        if not entry.works(now) or not self.__within_limit(entry.name, entry, ip, now):
+            return Admit.PLAIN
         name = entry.name
         self.__allowed[ip] = now + self.__settings.allow_for
         self.__owners[ip] = name
@@ -139,7 +153,7 @@ class Admission:
             ip=ip, last=now, queries=(known.queries if known else 0) + 1, up=known.up if known else 0, down=known.down if known else 0
         )
         self.__today(name).queries += 1
-        return True
+        return Admit.FULL
 
     def proxy_admits(self, ip: str) -> bool:
         if ip in self.__settings.static_allow:
