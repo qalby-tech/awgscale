@@ -1,9 +1,9 @@
 """The shop: everyone who writes to the bot in a private chat, except the admin, may buy a
 smart-DNS code and pay for it in USDT on BNB Smart Chain.
 
-An order gets an exact amount of its own (the agent picks it); a scheduled look at the chain
-finds the transfer of that amount to the shop's address after enough confirmations and has the
-agent mark the order paid and issue or extend the buyer's code in one transaction. The last
+An order gets an amount of its own (the agent picks it); a scheduled look at the chain finds the
+transfer of that amount to the shop's address after enough confirmations (or of a slightly different
+one, when a single buyer's order fits it; when several do, the admin is asked) and has the agent mark the order paid and issue or extend the buyer's code in one transaction. The last
 block looked at is kept by the agent, so an outage of the node delays payments, never loses them."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 from collections import deque
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -29,7 +29,7 @@ from .format import escaped
 from .models import CallbackQuery, Message, PreCheckoutQuery
 from .settings import BotSettings, Plan
 from .setup import DEVICE_BUTTONS, PROFILE_DEVICES, Device, setup_text
-from .telegram import Admin, Attachment, Button, Keyboard, Telegram, TelegramError
+from .telegram import Admin, Attachment, Button, Keyboard, Telegram, TelegramError, WebApp
 
 log = logging.getLogger("awgscale.bot")
 
@@ -89,6 +89,9 @@ class PaymentMethod(StrEnum):
 
 STARS_CURRENCY = "XTR"
 CHAIN_PREFIX = "0x"
+NEAR_WINDOW = timedelta(hours=24)    # an order this young may be paid by a slightly different amount
+MAX_NEAR_SHOWN = 5
+WORTH_TELLING = 1                   # tokens: a smaller transfer that pays nothing is not worth a message (dust, spam)
 UNCONFIRMED_WAIT = 600.0            # seconds a transfer may stay unconfirmed by the second node before the admin is told
 STARS = "⭐"
 QR_NAME = "wallet.png"
@@ -118,10 +121,10 @@ TOPICS = {
         "1. Купите USDT на бирже или через P2P.\n"
         "2. Выберите вывод USDT, сеть <b>BNB Smart Chain (BEP-20)</b>.\n"
         "3. Вставьте адрес из бота.\n"
-        "4. Сумма к зачислению — <b>ровно</b> как в боте. Комиссию биржи добавьте сверху. Адрес можно отсканировать с QR-кода.\n"
+        "4. Сумма к зачислению — как в боте. Комиссию биржи добавьте сверху. Адрес можно отсканировать с QR-кода.\n"
         "5. Ссылка придёт сама, обычно за 1–5 минут.\n\n"
         "Другая сеть (TRC-20, TON, ERC-20) — деньги не дойдут.\n"
-        "Пришло не ровно? Напишите сюда номер транзакции — проверим вручную.\n\n"
+        "Оплатили, а ссылки нет? Напишите сюда номер транзакции.\n\n"
         "<b>Звёздами</b>: выберите «⭐» — оплата прямо в Telegram, ссылка придёт сразу."
     ),
     Topic.QUESTIONS: (
@@ -327,7 +330,9 @@ class Shop:
     # ── the screens ──────────────────────────────────────────────────────────
 
     def __menu_keyboard(self) -> Keyboard:
+        page = self.__settings.shop_page
         return Keyboard(inline_keyboard=[
+            *([[Button(text="Открыть приложение", web_app=WebApp(url=page))]] if page else []),
             [Button(text="Купить", callback_data=callback(Action.BUY)), Button(text="Мои ссылки", callback_data=callback(Action.LINKS))],
             [Button(text="Инструкция", callback_data=callback(Action.HELP)), Button(text="Вопросы", callback_data=callback(Action.HELP, Topic.QUESTIONS))],
         ])
@@ -450,13 +455,13 @@ class Shop:
             f"Сумма: <code>{token_amount(int(order['amount']), decimals)}</code>\n"
             f"Адрес: <code>{self.__settings.shop_wallet}</code>\n"
             f"До: {due}\n\n"
-            "Дойти должно ровно столько. Комиссию добавьте сверху."
+            "Комиссию сети добавьте сверху."
         )
         keyboard = Keyboard(inline_keyboard=[[
             Button(text="Как оплатить", callback_data=callback(Action.HELP, Topic.PAY)),
             Button(text="Отменить", callback_data=callback(Action.CANCEL, order["id"])),
         ]])
-        # the address as a QR code too: a wallet's camera reads it; the amount is typed, exactly as written
+        # the address as a QR code too: a wallet's camera reads it; the amount is typed
         picture = Attachment(name=QR_NAME, content=base64.b64decode(qr_png(self.__settings.shop_wallet)))
         try:
             await self.__telegram.send_photo(chat, picture, text, keyboard)
@@ -592,11 +597,26 @@ class Shop:
             if scanned is not None:
                 first = max(first, int(scanned) + 1)
             by_amount = {int(order["amount"]): order for order in open_orders}
+            # what has paid an order already: a look repeated after a failure must not count it again
+            used = {(order.get("tx"), order.get("log_index")) for order in shown.get("orders", []) if order.get("tx")}
+            settled = {int(order["amount"]) for order in shown.get("orders", []) if order.get("state") == OrderState.PAID}
+            unit = 10 ** await self.__chain.decimals()
             while first <= last:
                 upto = min(last, first + self.__settings.shop_scan_span - 1)
                 for transfer in await self.__chain.transfers(first, upto):
+                    if (transfer.tx, transfer.log_index) in used:
+                        continue
+                    young = [order for order in by_amount.values() if self.__young(order, transfer)]
                     order = by_amount.get(transfer.amount)
-                    if order is None or transfer.block < int(order["start_block"]):
+                    if order is not None and transfer.block < int(order["start_block"]):
+                        continue
+                    near: list[dict[str, Any]] = []
+                    if order is None and transfer.amount not in settled:
+                        near = [other for other in young if abs(int(other["amount"]) - transfer.amount) <= self.__settings.shop_tolerance * unit]
+                        order = self.__only(near)
+                    if order is None:
+                        if young and transfer.amount >= WORTH_TELLING * unit:
+                            await self.__unmatched(transfer, near)
                         continue
                     if not await self.__chain.confirmed(transfer):
                         key = f"{transfer.tx}:{transfer.log_index}"
@@ -612,14 +632,40 @@ class Shop:
                                 f"Проверьте в обозревателе сети и засчитайте вручную: <code>/paid {order['id']} {transfer.tx}</code>"
                             )
                         continue
-                    if await self.__paid(order, transfer.tx, transfer.log_index, transfer.amount, await self.__usdt(transfer.amount)):
-                        del by_amount[transfer.amount]
+                    if await self.__paid(order, transfer.tx, transfer.log_index, int(order["amount"]), await self.__usdt(transfer.amount)):
+                        del by_amount[int(order["amount"])]
                 await self.__agent.ask("shop-scanned", packed({"block": upto}))
                 first = upto + 1
         except ChainError as e:
             log.warning("the chain cannot be looked at: %s", e)
         except AgentError as e:
             log.warning("the agent cannot be asked about the orders: %s", e.reason("?"))
+
+    @staticmethod
+    def __young(order: dict[str, Any], transfer: Transfer) -> bool:
+        """May this order be paid by an amount that is not exactly its own?"""
+        return transfer.block >= int(order["start_block"]) and datetime.now(UTC) - datetime.fromisoformat(order["created_at"]) <= NEAR_WINDOW
+
+    @staticmethod
+    def __only(near: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The order an inexact transfer pays: the buyer's latest, one still waiting before a cancelled one.
+        None when nobody fits, or more than one buyer does."""
+        if len({order["customer"] for order in near}) != 1:
+            return None
+        return max(near, key=lambda order: (order.get("state") == OrderState.PENDING, datetime.fromisoformat(order["created_at"])))
+
+    async def __unmatched(self, transfer: Transfer, near: list[dict[str, Any]]) -> None:
+        """Money that pays no order by itself: the admin decides whose it is."""
+        key = f"{transfer.tx}:{transfer.log_index}"
+        if key in self.__told:
+            return
+        self.__told.add(key)
+        shown = await self.__usdt(transfer.amount)
+        if not near:
+            await self.__admin.notify(f"Магазин: пришло {shown}, но заказа на эту сумму нет.\nТранзакция: <code>{transfer.tx}</code>\nЗасчитать: <code>/paid заказ {transfer.tx}</code>")
+            return
+        lines = [f"{await self.__usdt(int(order['amount']))}, покупатель <code>{order['customer']}</code>\n<code>/paid {order['id']} {transfer.tx}</code>" for order in near[:MAX_NEAR_SHOWN]]
+        await self.__admin.notify(f"Магазин: пришло {shown}, подходят заказы разных покупателей. Засчитать:\n\n" + "\n\n".join(lines))
 
     async def __usdt(self, units: int) -> str:
         return f"{token_amount(units, await self.__chain.decimals())} USDT"

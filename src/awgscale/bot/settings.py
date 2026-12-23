@@ -68,6 +68,7 @@ class BotSettings(BaseSettings):
     shop_scan_seconds: float = Field(default=20, gt=0, description="Seconds between two looks at the chain for payments")
     shop_scan_span: int = Field(default=2000, ge=10, le=10000, description="Blocks asked for in one eth_getLogs")
     shop_order_minutes: int = Field(default=30, ge=5, le=1440, description="For how long an order waits for its payment")
+    shop_tolerance: Decimal = Field(default=Decimal("0.5"), ge=0, description="By how many tokens a transfer may differ from the order's amount and still pay it, when only one buyer fits")
     shop_ip_limit: int = Field(default=3, ge=1, le=100, description="Addresses a bought code may be used from at once (a phone moves between Wi-Fi and LTE)")
     shop_updates_per_minute: int = Field(default=20, ge=1, description="What one buyer may send in a minute; more is left unanswered")
 

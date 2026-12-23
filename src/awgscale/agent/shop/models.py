@@ -22,7 +22,7 @@ Units = Annotated[int, Field(ge=1, lt=10**40)]
 
 
 class PaymentMethod(StrEnum):
-    USDT = "usdt"          # a transfer on BNB Smart Chain of the order's exact amount
+    USDT = "usdt"          # a transfer on BNB Smart Chain of the order's amount
     STARS = "stars"        # Telegram Stars, paid inside Telegram
 
 
@@ -39,7 +39,7 @@ class Order(BaseModel):
     customer: int = Field(description="The buyer's Telegram id")
     plan: str = Field(description="The plan bought")
     days: int = Field(description="Days the code works for (a new one) or is extended by")
-    amount: int = Field(description="The exact amount that pays it, in the token's smallest units")
+    amount: int = Field(description="The amount asked for it, in the token's smallest units")
     code: str | None = Field(default=None, description="The code it extends; none: a new code")
     created_at: AwareDatetime = Field(description="When it was made")
     due_at: AwareDatetime = Field(description="Until when the bot shows it as waiting for payment")

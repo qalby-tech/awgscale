@@ -1,6 +1,6 @@
-"""The shop's orders. An order is paid by one exact amount: the plan's price and a small part
+"""The shop's orders. An order asks for an amount of its own: the plan's price and a small part
 unique among the orders of the reserve window, so a transfer to the shop's address says which
-order it pays. A paid order issues the buyer's code, or extends it, in the same transaction."""
+order it pays (the bot also takes a slightly different amount when only one buyer fits it). A paid order issues the buyer's code, or extends it, in the same transaction."""
 from __future__ import annotations
 
 import re
@@ -42,8 +42,8 @@ from .models import (
 
 # an amount stays its order's for this long: a late transfer still pays the right order
 RESERVE_DAYS = 7
-# the unique part of an amount: 1 … 9999 steps (0.0001 … 0.9999 of a token)
-UNIQUE_STEPS = 9999
+# the unique part of an amount: 1 … 999 steps (0.0001 … 0.0999 of a token)
+UNIQUE_STEPS = 999
 UNIQUE_TRIES = 64
 MAX_OPEN_ORDERS = 3
 ORDER_ID_LENGTH = 8

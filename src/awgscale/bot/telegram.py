@@ -46,10 +46,15 @@ class Method(StrEnum):
     ANSWER_PRE_CHECKOUT_QUERY = "answerPreCheckoutQuery"
 
 
+class WebApp(BaseModel):
+    url: str = Field(description="The page Telegram opens inside itself (https only)")
+
+
 class Button(BaseModel):
     text: str = Field(description="What the button says")
     callback_data: str | None = Field(default=None, description="What a press brings back to the bot")
     url: str | None = Field(default=None, description="The link a press opens")
+    web_app: WebApp | None = Field(default=None, description="The Mini App a press opens (private chats only)")
 
 
 class Keyboard(BaseModel):

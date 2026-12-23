@@ -1011,10 +1011,11 @@ def t_shop():
     ok(asked == {"customer": STRANGER, "plan": "1m", "days": 30, "price": 3 * 10**18, "step": 10**14, "start_block": 1100, "due_minutes": 30},
        "заказ: покупатель, тариф, цена в единицах токена (18 знаков из контракта), блок сети", asked)
     ok("Сумма: <code>3.0137</code>" in text and f"Адрес: <code>{WALLET}</code>" in text and "BNB Smart Chain (BEP-20)" in text and 'До: <tg-time unix="1798810200" format="t">16:30 МСК</tg-time>' in text
-       and text.endswith("Дойти должно ровно столько. Комиссию добавьте сверху."), "экран оплаты: точная сумма, адрес, сеть, время — по часам покупателя (в старом Telegram — МСК)", text)
+       and text.endswith("Комиссию сети добавьте сверху."), "экран оплаты: сумма, адрес, сеть, время — по часам покупателя (в старом Telegram — МСК)", text)
 
     print("\n— оплата находится в сети")
-    order = {"id": "k3x9q2w8", "customer": STRANGER, "plan": "1m", "amount": str(3 * 10**18 + 137 * 10**14), "start_block": 1050, "state": "pending"}
+    order = {"id": "k3x9q2w8", "customer": STRANGER, "plan": "1m", "amount": str(3 * 10**18 + 137 * 10**14), "start_block": 1050, "state": "pending",
+             "created_at": Moment.now(Zone.utc).isoformat()}
     AG.answers["shop-orders"] = {"ok": True, "orders": [order], "scanned": 1040}
     AG.answers["shop-scanned"] = {"ok": True}
     AG.answers["shop-pay"] = {"ok": True, "order": {**order, "state": "paid"}, "name": f"tg{STRANGER}_k3x9q2w8", "token": "tok-bought",
@@ -1032,7 +1033,45 @@ def t_shop():
     admin = [c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == ADMIN]
     ok(len(buyer) == 1 and buyer[0]["text"] == "<b>Оплачено</b>\nДо: <tg-time unix=\"1801396800\" format=\"d\">31.01.2027</tg-time>\nСсылка: <code>https://vpn.example/dns-query/tok-bought</code>",
        "покупателю: оплачено, срок, ссылка", buyer)
-    ok(len(admin) == 1 and admin[0].startswith("Магазин: продажа — 1m, 3.0137 USDT") and str(STRANGER) in admin[0], "админу: продажа", admin)
+    ok([a for a in admin if a.startswith("Магазин: продажа — 1m, 3.0137 USDT") and str(STRANGER) in a], "админу: продажа", admin)
+
+    print("\n— сумма с расхождением")
+    price = 3 * 10**18 + 137 * 10**14
+    now = Moment.now(Zone.utc)
+    asked_orders = [{**order}]
+
+    def look(amount, orders, block=1060, tx="0x" + "d" * 64):
+        shop = Bot(shop_wallet=WALLET, shop_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}", shop_verify_rpc_url=f"http://127.0.0.1:{CHAIN_SERVER.server_address[1]}").shop
+        AG.answers["shop-orders"] = {"ok": True, "orders": orders, "scanned": 1040}
+        CHAIN.logs = [transfer_log(amount, block, tx=tx)]
+        AG.asked.clear()
+        TG.clear()
+        run(shop.scan())
+        run(shop.scan())
+        paid = [decode(a[1]) for a in AG.commands() if a[0] == "shop-pay"]
+        return {p["order"] for p in paid}, [c["text"] for c in TG.sent("sendMessage") if c["chat_id"] == ADMIN], paid
+
+    other = {**order, "id": "0therbuy", "customer": STRANGER + 1, "amount": str(price + 10**16)}
+    for amount, text in ((3 * 10**18, "круглая цена без хвоста"), (price - 3 * 10**17, "биржа вычла 0.3"), (price + 2 * 10**17, "на 0.2 больше")):
+        ids, _, paid = look(amount, asked_orders)
+        ok(ids == {"k3x9q2w8"} and paid[0]["amount"] == price, f"{text} — заказ засчитан, агенту — сумма заказа", paid)
+    ids, told, _ = look(price - 6 * 10**17, asked_orders)
+    ok(not ids and len(told) == 1 and "заказа на эту сумму нет" in told[0], "расхождение больше 0.5 — не засчитано, админу одно сообщение", told)
+    ids, told, _ = look(3 * 10**18, [order, other])
+    ok(not ids and len(told) == 1 and "/paid k3x9q2w8 0x" in told[0] and "/paid 0therbuy 0x" in told[0], "подходят заказы двух покупателей — решает админ, готовые команды", told)
+    ids, _, _ = look(price, [order, other])
+    ok(ids == {"k3x9q2w8"}, "точная сумма — свой заказ, даже если рядом чужой", ids)
+    later = {**order, "id": "later000", "amount": str(price + 2 * 10**16), "created_at": (now + Span(seconds=5)).isoformat()}
+    ids, _, _ = look(3 * 10**18, [order, later])
+    ok(ids == {"later000"}, "два заказа одного покупателя — засчитан последний", ids)
+    ids, _, _ = look(3 * 10**18, [{**order, "created_at": (now - Span(hours=25)).isoformat()}])
+    ok(not ids, "заказ старше суток неточной суммой сам не оплачивается", ids)
+    ids, told, _ = look(3 * 10**18, [{**other, "state": "paid", "tx": "0x" + "d" * 64, "log_index": 7}, order])
+    ok(not ids and not told, "перевод, который уже оплатил заказ, второй раз не засчитывается", (ids, told))
+    ids, told, _ = look(10**14, asked_orders)
+    ok(not ids and not told, "пыль — ни оплаты, ни сообщения", told)
+    AG.answers["shop-orders"] = {"ok": True, "orders": [order], "scanned": 1040}
+    CHAIN.logs = [transfer_log(price, 1060)]
     CHAIN.down = True
     AG.asked.clear()
     run(bot.shop.scan())

@@ -87,7 +87,7 @@ def main():
     print("\n— заказ")
     first = order()
     amount = int(first["amount"])
-    ok(PRICE < amount < PRICE + 10**18 and (amount - PRICE) % STEP == 0 and first["state"] == "pending" and len(first["id"]) == 8,
+    ok(PRICE < amount < PRICE + 10**17 and (amount - PRICE) % STEP == 0 and first["state"] == "pending" and len(first["id"]) == 8,
        "сумма — цена и уникальная часть шагами по 0.0001; заказ ждёт оплаты", first)
     others = [order(customer=1000 + n) for n in range(30)]
     ok(len({int(o["amount"]) for o in others + [first]}) == 31, "у каждого заказа своя сумма")
