@@ -603,6 +603,7 @@ def get_dispatcher() -> Dispatcher:
     dispatcher.register(Command.SHOP_ORDER, Handled(shop.order))
     dispatcher.register(Command.SHOP_ORDERS, Handled(shop.orders))
     dispatcher.register(Command.SHOP_PAY, Handled(shop.pay, journal))
+    dispatcher.register(Command.SHOP_TRANSFER, Handled(shop.transfer, journal))
     dispatcher.register(Command.SHOP_CANCEL, Handled(shop.cancel))
     dispatcher.register(Command.SHOP_SCANNED, Handled(shop.scanned))
     register_spaces_and_invites(dispatcher, journal)

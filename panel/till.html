@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Касса</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f6f8;--card:#fff;--ink:#14171f;--dim:#667085;--line:#e3e6ec;--act:#1f6feb;--bad:#c62828;--good:#1a7f4b}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1218;--card:#181c25;--ink:#eef1f6;--dim:#98a2b3;--line:#2a303c;--act:#4c8dff;--bad:#ff7b72;--good:#4cc38a}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+h1{margin:0 0 16px;font-size:22px}
+dl{margin:0 0 20px}
+dl div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}
+dt{color:var(--dim)}
+dd{margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.hex{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace}
+button,a.go{display:block;width:100%;min-height:48px;padding:12px;border:0;border-radius:12px;background:var(--act);color:#fff;font-family:inherit;font-size:16px;font-weight:600;line-height:24px;text-align:center;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,a.go:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+#say{margin:14px 0 0;min-height:23px;overflow-wrap:anywhere}
+#say.bad{color:var(--bad)}
+#say.good{color:var(--good)}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Касса</h1>
+  <dl>
+    <div><dt>Сеть</dt><dd>BNB Smart Chain</dd></div>
+    <div><dt>Кошелёк</dt><dd class="hex">__WALLET__</dd></div>
+    <div id="tillrow" hidden><dt>Контракт</dt><dd class="hex" id="till"></dd></div>
+    <div id="countrow" hidden><dt>Адресов</dt><dd id="count"></dd></div>
+    <div id="sumrow" hidden><dt>Сумма</dt><dd id="sum">—</dd></div>
+  </dl>
+  <button id="go" hidden></button>
+  <a class="go" id="trust" hidden>Открыть в Trust Wallet</a>
+  <p id="say" role="status"></p>
+</main>
+<script>
+"use strict";
+const WALLET = "__WALLET__", TILL = "__TILL__", CODE = "__CODE__";
+const USDT = "0x55d398326f99059ff775485246999027b3197955";
+const CHAIN = "0x38";
+const CALL = {wallet: "0x521eb273", addressOf: "0xbb34534c", balanceOf: "0x70a08231", collect: "0x35927669"};
+const MAX = 20, POLL_MS = 3000, POLLS = 60;
+const $ = id => document.getElementById(id);
+const word = hex => hex.replace(/^0x/, "").toLowerCase().padStart(64, "0");
+const say = (text, kind = "") => { $("say").textContent = text; $("say").className = kind; };
+const usdt = units => {
+  const cents = units / 10n ** 14n;
+  const rest = String(cents % 10000n).padStart(4, "0").replace(/0+$/, "");
+  return `${cents / 10000n}${rest ? "." + rest : ""} USDT`;
+};
+
+// ?s=<32 bytes, base64url>.<…>
+function saltsAsked() {
+  const text = new URLSearchParams(location.search).get("s");
+  if (!text) return [];
+  const parts = text.split(".");
+  if (parts.length > MAX || !parts.every(part => /^[A-Za-z0-9_-]{43}$/.test(part))) return [];
+  return parts.map(part => Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/") + "="), c => c.charCodeAt(0).toString(16).padStart(2, "0")).join(""));
+}
+
+const salts = saltsAsked();
+const publishing = !TILL;
+let account = null;
+const wallet = () => window.ethereum || (window.trustwallet && (window.trustwallet.ethereum || window.trustwallet));
+const ask = (method, params = []) => wallet().request({method, params});
+const read = (to, data) => ask("eth_call", [{to, data}, "latest"]);
+
+async function connect() {
+  [account] = await ask("eth_requestAccounts");
+  if (BigInt(await ask("eth_chainId")) !== BigInt(CHAIN)) await ask("wallet_switchEthereumChain", [{chainId: CHAIN}]);
+  if (BigInt(await ask("eth_chainId")) !== BigInt(CHAIN)) throw new Error("Выберите сеть BNB Smart Chain");
+}
+
+async function mined(tx) {
+  for (let i = 0; i < POLLS; i++) {
+    const receipt = await ask("eth_getTransactionReceipt", [tx]).catch(() => null);
+    if (receipt) {
+      if (BigInt(receipt.status) !== 1n) throw new Error("Транзакция отклонена сетью: " + tx);
+      return receipt;
+    }
+    await new Promise(done => setTimeout(done, POLL_MS));
+  }
+  throw new Error("Сеть ещё не ответила: " + tx);
+}
+
+async function publish() {
+  await connect();
+  say("Подтвердите в кошельке");
+  const tx = await ask("eth_sendTransaction", [{from: account, data: "0x" + CODE + word(WALLET), value: "0x0"}]);
+  say("Публикуется…");
+  const receipt = await mined(tx);
+  $("till").textContent = receipt.contractAddress;
+  $("tillrow").hidden = false;
+  $("go").hidden = true;
+  say("Готово. Скопируйте адрес контракта.", "good");
+}
+
+async function total() {
+  let sum = 0n;
+  for (const salt of salts) {
+    const at = await read(TILL, CALL.addressOf + salt);
+    sum += BigInt(await read(USDT, CALL.balanceOf + word("0x" + at.slice(-40))));
+  }
+  $("sum").textContent = usdt(sum);
+  return sum;
+}
+
+async function collect() {
+  await connect();
+  if ((await read(TILL, CALL.wallet)).slice(-40).toLowerCase() !== WALLET.slice(2)) throw new Error("У контракта другой кошелёк");
+  if (await total() === 0n) { $("go").hidden = true; say("Уже собрано", "good"); return; }
+  say("Подтвердите в кошельке");
+  const data = CALL.collect + word(USDT) + word("40") + word(salts.length.toString(16)) + salts.join("");
+  const tx = await ask("eth_sendTransaction", [{from: account, to: TILL, data, value: "0x0"}]);
+  say("Собирается…");
+  await mined(tx);
+  $("go").hidden = true;
+  say("Собрано", "good");
+}
+
+function start() {
+  $("title").textContent = publishing ? "Публикация кассы" : "Сбор";
+  if (!publishing) {
+    $("till").textContent = TILL;
+    $("tillrow").hidden = false;
+    if (!salts.length) { say("Откройте ссылку из команды /collect"); return; }
+    $("count").textContent = salts.length;
+    $("countrow").hidden = $("sumrow").hidden = false;
+  }
+  if (!wallet()) {
+    $("trust").href = "https://link.trustwallet.com/open_url?coin_id=20000714&url=" + encodeURIComponent(location.href);
+    $("trust").hidden = false;
+    return;
+  }
+  const go = $("go");
+  go.textContent = publishing ? "Опубликовать" : "Собрать";
+  go.hidden = false;
+  go.onclick = async () => {
+    go.disabled = true;
+    say("");
+    try { await (publishing ? publish() : collect()); }
+    catch (e) { say(e && e.code === 4001 ? "Отменено" : (e && e.message) || "Не получилось", "bad"); }
+    finally { go.disabled = false; }
+  };
+}
+// a wallet may put itself into the page a moment after it loads
+wallet() ? start() : setTimeout(start, 600);
+</script>
+</body>
+</html>

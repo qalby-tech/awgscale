@@ -124,6 +124,56 @@ class StoreTransaction:
             tuple(order.get(field) for field in SHOP_FIELDS),
         )
 
+    async def shop_buyers(self) -> list[Record]:
+        """Every buyer with an address, and whether anything ever came to it."""
+        await self.ready()
+        await self.__cursor.execute(
+            "SELECT customer, address, salt, EXISTS (SELECT 1 FROM shop_transfers t WHERE t.customer = b.customer) FROM shop_buyers b ORDER BY customer"
+        )
+        return [dict(zip(("customer", "address", "salt", "paid"), row)) for row in await self.__cursor.fetchall()]
+
+    async def shop_buyer(self, customer: int) -> Record | None:
+        """One buyer's address, its row locked: a buyer's transfers are counted one after another."""
+        await self.ready()
+        await self.__cursor.execute("SELECT customer, address, salt FROM shop_buyers WHERE customer = %s FOR UPDATE", (customer,))
+        row = await self.__cursor.fetchone()
+        return dict(zip(("customer", "address", "salt"), row)) if row else None
+
+    async def shop_buyer_put(self, customer: int, address: str, salt: str) -> None:
+        await self.ready()
+        await self.__cursor.execute("INSERT INTO shop_buyers (customer, address, salt) VALUES (%s, %s, %s)", (customer, address, salt))
+
+    async def shop_transfer_put(self, tx: str, log_index: int, customer: int, amount: int, seen_at: datetime) -> bool:
+        """→ False when this transfer was counted already."""
+        await self.ready()
+        await self.__cursor.execute(
+            "INSERT INTO shop_transfers (tx, log_index, customer, amount, seen_at) VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+            (tx, log_index, customer, amount, seen_at),
+        )
+        return self.__cursor.rowcount == 1
+
+    async def shop_unspent(self, customer: int) -> int:
+        """What the buyer sent that has paid no order yet."""
+        await self.ready()
+        await self.__cursor.execute("SELECT COALESCE(sum(amount), 0) FROM shop_transfers WHERE customer = %s AND order_id IS NULL", (customer,))
+        row = await self.__cursor.fetchone()
+        return int(row[0]) if row else 0
+
+    async def shop_spend(self, customer: int, order_id: str) -> None:
+        """All the buyer sent so far went to this order."""
+        await self.ready()
+        await self.__cursor.execute("UPDATE shop_transfers SET order_id = %s WHERE customer = %s AND order_id IS NULL", (order_id, customer))
+
+    async def shop_transfer_spend(self, tx: str, log_index: int, order_id: str) -> str | None:
+        """This one transfer went to the order. → The order it had gone to before, if any (then nothing changes)."""
+        await self.ready()
+        await self.__cursor.execute("SELECT order_id FROM shop_transfers WHERE tx = %s AND log_index = %s FOR UPDATE", (tx, log_index))
+        row = await self.__cursor.fetchone()
+        if row is not None and row[0] is not None:
+            return str(row[0])
+        await self.__cursor.execute("UPDATE shop_transfers SET order_id = %s WHERE tx = %s AND log_index = %s", (order_id, tx, log_index))
+        return None
+
     # ── ordered kinds ────────────────────────────────────────────────────────
 
     async def document(self, kind: Kind) -> Document:

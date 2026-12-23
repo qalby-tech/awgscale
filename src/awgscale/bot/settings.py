@@ -53,6 +53,8 @@ class BotSettings(BaseSettings):
     shop_page: str = Field(default="", description="The shop's page (https://<domain>/shop/): the bot's Mini App, behind its menu button; empty: none")
     shop_name: str = Field(default="Тут и там", max_length=64, description="The bot's name Telegram shows while the shop is open")
     shop_wallet: str = Field(default="", description="The address on BNB Smart Chain that buyers pay to; empty: no shop")
+    shop_till: str = Field(default="", description="The till contract (contracts/src/Till.sol) that gives every buyer an address of their own; empty: no payment in USDT")
+    shop_secret: SecretStr = Field(default=SecretStr(""), description="What the buyers' salts are made from; never change it: a buyer's address follows from it")
     shop_token: str = Field(default=USDT_BSC, description="The token buyers pay in (a BEP-20 contract)")
     shop_rpc_url: str = Field(default="https://bsc-rpc.publicnode.com", description="A BNB Smart Chain JSON-RPC node that answers eth_getLogs")
     shop_plans: Annotated[tuple[Plan, ...], NoDecode] = Field(
@@ -68,11 +70,11 @@ class BotSettings(BaseSettings):
     shop_scan_seconds: float = Field(default=20, gt=0, description="Seconds between two looks at the chain for payments")
     shop_scan_span: int = Field(default=2000, ge=10, le=10000, description="Blocks asked for in one eth_getLogs")
     shop_order_minutes: int = Field(default=30, ge=5, le=1440, description="For how long an order waits for its payment")
-    shop_tolerance: Decimal = Field(default=Decimal("0.5"), ge=0, description="By how many tokens a transfer may differ from the order's amount and still pay it, when only one buyer fits")
+    shop_tolerance: Decimal = Field(default=Decimal("0.5"), ge=0, description="By how many tokens an order may stay unpaid and still count (an exchange's fee)")
     shop_ip_limit: int = Field(default=3, ge=1, le=100, description="Addresses a bought code may be used from at once (a phone moves between Wi-Fi and LTE)")
     shop_updates_per_minute: int = Field(default=20, ge=1, description="What one buyer may send in a minute; more is left unanswered")
 
-    @field_validator("shop_wallet", "shop_token")
+    @field_validator("shop_wallet", "shop_token", "shop_till")
     @classmethod
     def chain_address(cls, value: str) -> str:
         if value and not CHAIN_ADDRESS_RE.match(value):
@@ -89,6 +91,11 @@ class BotSettings(BaseSettings):
     @property
     def shop_open(self) -> bool:
         return bool(self.shop_wallet)
+
+    @property
+    def shop_usdt(self) -> bool:
+        """May buyers pay in USDT? Only once the till is published; Stars need neither."""
+        return bool(self.shop_wallet and self.shop_till and self.shop_secret.get_secret_value())
 
     @property
     def stats_file(self) -> Path:

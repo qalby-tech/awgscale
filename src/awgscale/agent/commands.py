@@ -119,6 +119,7 @@ class Command(StrEnum):
     SHOP_ORDER = "shop-order"
     SHOP_ORDERS = "shop-orders"
     SHOP_PAY = "shop-pay"
+    SHOP_TRANSFER = "shop-transfer"
     SHOP_CANCEL = "shop-cancel"
     SHOP_SCANNED = "shop-scanned"
     INVITE_LIST = "invite-list"
@@ -460,6 +461,12 @@ class ShopPay(CommandRequest):
     payload: SmallPayload = Field(description="Base64 of JSON (shop.models.PaymentRequest): the order and the transfer that paid it")
 
 
+class ShopTransfer(CommandRequest):
+    command = Command.SHOP_TRANSFER
+
+    payload: SmallPayload = Field(description="Base64 of JSON (shop.models.TransferRequest): a transfer to a buyer's own address")
+
+
 class ShopCancel(CommandRequest):
     command = Command.SHOP_CANCEL
 
@@ -629,7 +636,7 @@ REQUESTS: dict[Command, type[CommandRequest]] = {
     for model in (
         State, Clients, DayTraffic, Traffic, Journal, Add, Remove, Expire, Qr, Diag, Suspend, UserExit, UgroupsGet, UgroupsSet, SpacesGet, SpacesSet,
         SitesGet, SitesSet, SitesRefresh, ModeSet, Check, Probe, BlockGet, BlockSet, BlockLists, DnsList, DnsAdd, DnsRemove, DnsUpdate, DnsUsage,
-        ShopOrder, ShopOrders, ShopPay, ShopCancel, ShopScanned,
+        ShopOrder, ShopOrders, ShopPay, ShopTransfer, ShopCancel, ShopScanned,
         InviteList, InviteAdd, InviteRemove, InviteInfo, InviteRedeem, ExitsGet, ExitAdd, ExitAttach, ExitRename, ExitRemove,
         ExitUpdate, ExitCountry, ExitMode, ExitRoleStart, ExitRoleSet, ExitsAgents, WeightsSet, CountrySet, AppMe, AppExits, AppOwners, AppExit, AppFilter,
         AppRoute,

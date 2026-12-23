@@ -32,26 +32,26 @@ contract Deposit {
 /// No owner, no upgrade, no way to change the wallet.
 contract Till {
     address payable public immutable wallet;
-    address public immutable deposit;
+    address public immutable implementation;
 
     error NoWallet();
 
     constructor(address payable wallet_) {
         if (wallet_ == address(0)) revert NoWallet();
         wallet = wallet_;
-        deposit = address(new Deposit(wallet_));
+        implementation = address(new Deposit(wallet_));
     }
 
     /// Where the buyer with this salt pays.
     function addressOf(bytes32 salt) public view returns (address) {
-        return Clones.predictDeterministicAddress(deposit, salt);
+        return Clones.predictDeterministicAddress(implementation, salt);
     }
 
     /// Sends what these buyers' addresses hold to the wallet. Anyone may call and pay the fee.
     function collect(IERC20 token, bytes32[] calldata salts) external {
         for (uint256 i = 0; i < salts.length; ++i) {
             address at = addressOf(salts[i]);
-            if (at.code.length == 0) Clones.cloneDeterministic(deposit, salts[i]);
+            if (at.code.length == 0) Clones.cloneDeterministic(implementation, salts[i]);
             Deposit(payable(at)).sweep(token);
         }
     }

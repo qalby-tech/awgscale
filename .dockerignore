@@ -4,5 +4,7 @@
 !src
 !panel/invite.html
 !panel/shop.html
+!panel/till.html
+!contracts/Till.bin
 !panel/fonts
 src/**/__pycache__

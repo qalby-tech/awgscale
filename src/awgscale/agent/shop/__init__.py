@@ -1,1 +1,1 @@
-"""The shop's orders: shop-order, shop-orders, shop-pay, shop-cancel, shop-scanned."""
+"""The shop's orders: shop-order, shop-orders, shop-pay, shop-transfer, shop-cancel, shop-scanned."""

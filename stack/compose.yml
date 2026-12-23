@@ -58,6 +58,8 @@ services:
       # the shop's public page /shop/ (also the bot's Mini App): open while the bot's name is set
       PANEL_SHOP_BOT: "${SHOP_BOT:-}"
       PANEL_SHOP_PLANS: "${SHOP_PLANS:-}"
+      PANEL_SHOP_WALLET: "${SHOP_WALLET:-}"
+      PANEL_SHOP_TILL: "${SHOP_TILL:-}"
     # Loopback only — Traefik (host network) is the only way in.
     ports:
       - "127.0.0.1:8787:8787"
@@ -92,6 +94,8 @@ services:
       PANEL_AGENT_SOCKET: /run/vpn-panel/agent.sock
       # the shop (smart-DNS codes for USDT on BNB Smart Chain): open only when the wallet is set
       BOT_SHOP_WALLET: "${SHOP_WALLET:-}"
+      BOT_SHOP_TILL: "${SHOP_TILL:-}"
+      BOT_SHOP_SECRET: "${SHOP_SECRET:-}"
       BOT_DOT_ZONE: "${DOT_ZONE:-}"
       BOT_SHOP_PAGE: "${SHOP_BOT:+https://${DOMAIN}/shop/}"
       BOT_SHOP_PLANS: "${SHOP_PLANS:-1m:30:3:250,3m:90:8:650,12m:365:25:2000}"

@@ -24,7 +24,7 @@ http:
     # personal, nothing of the agent; open to everybody, rate-limited, framable by Telegram.
     shop:
       entryPoints: [panel]
-      rule: "Host(`__DOMAIN__`) && (Path(`/shop`) || Path(`/shop/`) || PathRegexp(`^/shop/pictures/[a-z]+\\.png$`))"
+      rule: "Host(`__DOMAIN__`) && (Path(`/shop`) || Path(`/shop/`) || Path(`/shop/till`) || PathRegexp(`^/shop/pictures/[a-z]+\\.png$`))"
       priority: 90
       service: panel
       middlewares: [shop-rate]

@@ -53,6 +53,7 @@ COPY --from=adguard /opt/adguardhome/AdGuardHome /opt/adguardhome/AdGuardHome
 FROM python AS panel
 COPY panel/invite.html /app/invite.html
 COPY panel/shop.html /app/shop.html
+COPY panel/till.html contracts/Till.bin /app/
 COPY panel/fonts /app/fonts
 
 FROM python AS service

@@ -7,3 +7,5 @@ cd "$(dirname "$0")"
 SOLC=$(mktemp -d); trap 'rm -rf "$SOLC"' EXIT
 made=$(docker create ethereum/solc:0.8.28); docker cp -q "$made:/usr/bin/solc" "$SOLC/solc"; docker rm "$made" >/dev/null
 docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w" -v "$SOLC/solc:/solc:ro" -w /w --entrypoint forge ghcr.io/foundry-rs/foundry:stable test --offline --use /solc --isolate -vv
+# what the page publishes (Till.bin) is what this source compiles to
+python3 -c 'import json; assert open("Till.bin").read().strip() == json.load(open("out/Till.sol/Till.json"))["bytecode"]["object"][2:], "Till.bin is not the compiled source"; print("Till.bin: ok")'

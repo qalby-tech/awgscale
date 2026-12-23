@@ -1060,8 +1060,20 @@ def t_shop_page():
         ok(all(ask(shop_port, "GET", path)[0] == 404 for path in ("/shop/pictures/x.png", "/shop/pictures/..%2Fsettings.py", "/shop/pictures/android.svg")),
            "только картинки шагов, ничего вокруг")
         ok(ask(shop_port, "GET", "/shop")[0] == 200, "и без косой черты в конце")
+        ok(ask(shop_port, "GET", "/shop/till")[0] == 404, "без кошелька страницы кассы нет")
     finally:
         shop.terminate()
+    code = open(os.path.join(REPO, "contracts", "Till.bin")).read().strip()
+    for till, published in (("", False), ("0x" + "2" * 40, True)):
+        shop, shop_port, _ = start([sys.executable, "-m", "awgscale.panel"], PANEL_SHOP_BOT="tut_bot", PANEL_SHOP_WALLET="0x" + "A" * 40, PANEL_SHOP_TILL=till,
+                                   PANEL_TILL_FILE=os.path.join(REPO, "panel", "till.html"), PANEL_TILL_CODE_FILE=os.path.join(REPO, "contracts", "Till.bin"))
+        try:
+            status, head, body = ask(shop_port, "GET", "/shop/till?s=x")
+            page = body.decode() if isinstance(body, bytes) else str(body)
+            ok(status == 200 and f'WALLET = "0x{"a" * 40}"' in page and (code in page) is not published and "__" not in page and head.get("Cache-Control") == "no-store"
+               and "frame-ancestors 'none'" in head.get("Content-Security-Policy", ""), "касса: " + ("сбор, кода контракта на странице нет" if published else "публикация контракта"), head)
+        finally:
+            shop.terminate()
 
 
 def main():

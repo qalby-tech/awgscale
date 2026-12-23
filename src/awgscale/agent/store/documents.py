@@ -94,13 +94,19 @@ def schema() -> list[str]:
         "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS customer text",
         "ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS ip_limit integer",
         f"ALTER TABLE dns_devices ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT '{DNS_DEFAULT_SOURCE}'",
-        # the shop's orders: what a buyer asked for, the exact amount that pays it, and what paid it
+        # the shop's orders: what a buyer asked for, the amount that pays it, and what paid it
         "CREATE TABLE IF NOT EXISTS shop_orders (id text PRIMARY KEY, customer bigint NOT NULL, plan text NOT NULL, days integer NOT NULL, "
         "amount numeric(78, 0) NOT NULL, code text, created_at timestamptz NOT NULL, due_at timestamptz NOT NULL, start_block bigint NOT NULL, "
         "state text NOT NULL, paid_at timestamptz, tx text, log_index integer, issued text, UNIQUE (tx, log_index))",
         "CREATE INDEX IF NOT EXISTS shop_orders_created ON shop_orders (created_at)",
         # how an order is paid: USDT on the chain, or Telegram Stars
         "ALTER TABLE shop_orders ADD COLUMN IF NOT EXISTS method text NOT NULL DEFAULT 'usdt'",
+        # every buyer's own address on the chain, and the salt the till contract makes it from
+        "CREATE TABLE IF NOT EXISTS shop_buyers (customer bigint PRIMARY KEY, address text NOT NULL UNIQUE, salt text NOT NULL UNIQUE)",
+        # every transfer to those addresses, and the order it went to (none: not yet enough for one, or no order)
+        "CREATE TABLE IF NOT EXISTS shop_transfers (tx text NOT NULL, log_index integer NOT NULL, customer bigint NOT NULL REFERENCES shop_buyers(customer), "
+        "amount numeric(78, 0) NOT NULL, seen_at timestamptz NOT NULL, order_id text REFERENCES shop_orders(id), PRIMARY KEY (tx, log_index))",
+        "CREATE INDEX IF NOT EXISTS shop_transfers_customer ON shop_transfers (customer)",
     ]
     for table in TABLES.values():
         typed = "".join(f", {column.name} {SQL_TYPES[column.type]}" for column in table.columns)

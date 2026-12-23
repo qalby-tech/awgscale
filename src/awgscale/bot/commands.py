@@ -55,6 +55,7 @@ class Command(StrEnum):
     DEL = "del"
     SHOP = "shop"
     PAID = "paid"
+    COLLECT = "collect"
 
 
 class Callback(StrEnum):
@@ -77,6 +78,7 @@ MENU = [
     MenuCommand(command=Command.REPORT, description="Сводка за текущие сутки"),
     MenuCommand(command=Command.SHOP, description="Магазин, как его видит покупатель"),
     MenuCommand(command=Command.PAID, description="Засчитать оплату: /paid заказ транзакция"),
+    MenuCommand(command=Command.COLLECT, description="Собрать USDT в кошелёк"),
 ]
 # what everyone else sees: the shop
 SHOP_MENU = [
@@ -129,6 +131,7 @@ class Commands:
             Command.DEL: self.__delete,
             Command.SHOP: self.__shop_menu,
             Command.PAID: self.__paid,
+            Command.COLLECT: self.__collect,
         }
 
     def named(self, username: str | None) -> None:
@@ -185,7 +188,7 @@ class Commands:
             "<b>Команды</b>\n/status — состояние каскада\n/users — пользователи\n"
             "/add имя [срок] — новый пользователь, срок например 7d\n/key имя — прислать код ещё раз\n"
             "/del имя — удалить пользователя\n/invite [устройств] [дней] [группа] — ссылка-приглашение, её можно переслать\n"
-            "/report — сводка за текущие сутки\n/shop — магазин, как его видит покупатель\n/paid заказ транзакция — засчитать оплату\n\n"
+            "/report — сводка за текущие сутки\n/shop — магазин, как его видит покупатель\n/paid заказ транзакция — засчитать оплату\n/collect — собрать USDT в кошелёк\n\n"
             f"Сам пришлю: оповещения о сбоях и сводку каждый день в {self.__settings.report_hour}:00 по Москве.",
         )
 
@@ -202,6 +205,10 @@ class Commands:
             return
         tx = asked["tx"].lower() if asked["tx"].startswith("0x") else asked["tx"]
         await self.__answer(message, await self.__shop.credit(asked["order"], tx))
+
+    async def __collect(self, message: Message, arguments: str) -> None:
+        text, keyboard = await self.__shop.collect()
+        await self.__answer(message, text, keyboard)
 
     async def __status(self, message: Message, arguments: str) -> None:
         try:

@@ -35,6 +35,11 @@ SHOP_CSP = (
     "font-src https://fonts.gstatic.com; script-src 'unsafe-inline' https://telegram.org; connect-src 'none'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
 )
+# a wallet's own script, put into the page by its browser, asks the chain's nodes from the page
+TILL_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https:; img-src data:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 CACHE = {"Cache-Control": "public, max-age=300"}
 
 
@@ -84,6 +89,22 @@ async def shop_page(settings: Settings) -> Response:
     except OSError:
         raise HTTPException(HTTPStatus.NOT_FOUND) from None
     return Response(rendered(page, settings.shop_bot, settings.shop_plans), media_type="text/html; charset=utf-8", headers=headers(settings.secure))
+
+
+@router.get("/shop/till")
+async def till_page(settings: Settings) -> Response:
+    """Where the admin's own wallet signs: publishing the till, collecting what the buyers paid. It holds no
+    secret and gives no right: whoever signs, the money goes to the shop's wallet."""
+    if not settings.shop_bot or not settings.shop_wallet:
+        raise HTTPException(HTTPStatus.NOT_FOUND)
+    try:
+        page = settings.till_file.read_text()
+        code = settings.till_code_file.read_text().strip()
+    except OSError:
+        raise HTTPException(HTTPStatus.NOT_FOUND) from None
+    text = page.replace("__WALLET__", settings.shop_wallet.lower()).replace("__TILL__", settings.shop_till.lower())
+    sent = {**headers(settings.secure), "Content-Security-Policy": TILL_CSP, "Cache-Control": "no-store"}
+    return Response(text.replace("__CODE__", code if not settings.shop_till else ""), media_type="text/html; charset=utf-8", headers=sent)
 
 
 @router.get("/shop/pictures/{name}")

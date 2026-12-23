@@ -5,7 +5,9 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -115,6 +117,8 @@ class DnsDevicesService:
         self.__devices = devices
         self.__tokens_file = tokens_file
         self.__state_file = state_file
+        # does this piece of work (this task) hold the lock already?
+        self.__held: ContextVar[bool] = ContextVar("dns_devices_held", default=False)
 
     def __compile(self, devices: Mapping[str, Device]) -> None:
         self.__tokens_file.parent.mkdir(parents=True, exist_ok=True)
@@ -124,6 +128,20 @@ class DnsDevicesService:
         """Stored in the database; the file is compiled from it for the DNS gate, which reads nothing else."""
         await self.__devices.save(devices)
         await asyncio.to_thread(self.__compile, devices)
+
+    @asynccontextmanager
+    async def alone(self) -> AsyncIterator[None]:
+        """One change of the codes at a time: they are read and stored whole. A caller that stores them inside
+        a longer transaction takes this first and leaves it after the commit; asked for inside itself, it joins."""
+        if self.__held.get():
+            yield
+            return
+        async with file_lock(self.__lock()):
+            mark = self.__held.set(True)
+            try:
+                yield
+            finally:
+                self.__held.reset(mark)
 
     def __lock(self) -> Path:
         return self.__tokens_file.with_name(self.__tokens_file.name + LOCK_SUFFIX)
@@ -163,7 +181,7 @@ class DnsDevicesService:
 
     async def add(self, request: DnsAdd) -> DeviceAdded:
         options = opened(request.payload, DeviceOptions)
-        async with file_lock(self.__lock()):      # read, change, save: one at a time, or two devices added at once lose one
+        async with self.alone():      # read, change, save: one at a time, or two devices added at once lose one
             devices = await self.__devices.read()
             if any(device.name == request.name for device in devices.values()):
                 raise Refused("устройство с таким именем уже есть")
@@ -186,7 +204,7 @@ class DnsDevicesService:
             raise Refused("нечего менять")
         if {"expires", "extend_days"} <= sent:
             raise Refused("либо новый срок, либо продление")
-        async with file_lock(self.__lock()):
+        async with self.alone():
             devices = await self.__devices.read()
             token = token_of(devices, request.name, changes.only)
             device = devices[token]
@@ -217,7 +235,7 @@ class DnsDevicesService:
 
     async def remove(self, request: DnsRemove) -> DeviceRemoved:
         scope = opened(request.payload, DeviceScope)
-        async with file_lock(self.__lock()):
+        async with self.alone():
             devices = await self.__devices.read()
             token = token_of(devices, request.name, scope.only)
             del devices[token]
