@@ -890,6 +890,12 @@ def t_rules():
     twice = ask_side("Область", "both")
     ok(twice.get("ok") and "side" not in next(g for g in world.groups if g["name"] == "Область")
        and "side.example" in exit_file.read_text().split() and "side.example" in shared.read_text().split(), "снова оба: отметки в базе нет", twice)
+    listed = next(g for g in world.groups if g.get("url") and g["on"])
+    own = next(item for item in listed["items"] if not any(item in g["items"] for g in world.groups if g is not listed) and "/" not in item)
+    for side, there, here in (("vpn", True, False), ("dns", False, True), ("both", True, True)):
+        reply = ask_side(listed["name"], side)
+        ok(reply.get("ok") and side_of(listed["name"]) == (None if side == "both" else side) and (own in exit_file.read_text().split()) is there
+           and (own in shared.read_text().split()) is here, f"список по ссылке: {side}", reply)
     ask_side("Область", "dns")
     route((next(g["id"] for g in world.groups if g["name"] == "Область"), "direct"))
     ok(side_of("Область") is None and "side.example" not in shared.read_text().split(), "отправлена напрямую: область снята, DNS её не ведёт")

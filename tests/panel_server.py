@@ -355,7 +355,7 @@ def t_changes():
     ok(new("POST", "/api/spaces", {"spaces": [{"name": "x", "members": ["a"] * 65}]}) == (400, {"ok": False, "error": "некорректный список"}) and new("POST", "/api/spaces", {"spaces": [{"members": []}]})[0] == 400
        and new("POST", "/api/spaces", {"spaces": [{"name": "x"}] * 31})[0] == 400 and new("POST", "/api/spaces", {})[0] == 400, "пространства не той формы — 400")
 
-    site_groups = [{"id": "a00001", "name": "YouTube", "on": True, "items": ["youtube.com"], "auto": "x"}, {"id": None, "name": "По ссылке", "on": True, "url": "https://example.org/l.txt"}]
+    site_groups = [{"id": "a00001", "name": "YouTube", "on": True, "items": ["youtube.com"], "auto": "x", "side": "vpn"}, {"id": None, "name": "По ссылке", "on": True, "url": "https://example.org/l.txt"}]
     call = sent("POST", "/api/sites", {"base": "0123456789ab", "groups": site_groups})[2]
     ok(call["args"][0] == "sites-set" and packed(call["args"][1]) == {"base": "0123456789ab", "groups": site_groups}, "сайты: группы уходят как присланы, со всеми своими полями", packed(call["args"][1]))
     bad_sites = ([{"name": "x", "items": ["a"] * 501}], [{"name": "x", "items": ["a" * 261]}], [{"name": "x", "items": [5]}], [{"name": "x", "url": "u" * 601}], [{"name": "x"}] * 61, [{"items": []}], [5], "x")
