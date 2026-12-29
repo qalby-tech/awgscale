@@ -197,6 +197,8 @@ interface GroupHeadProps {
   /** A word beside the name: where the group leads, when it is not the usual way. */
   tag?: string | null;
   count?: ReactNode;
+  /** Small marks before the buttons. */
+  marks?: ReactNode;
   day?: string | null;
   plus?: PlusAction;
   onRefresh?: (() => void) | null;
@@ -239,6 +241,7 @@ export function GroupHead(props: GroupHeadProps) {
       {props.tag ? <span className="badge go-direct">{props.tag}</span> : null}
       {props.count != null ? <span className="group-count">{props.count}</span> : null}
       <span className="spacer" />
+      {props.marks}
       {props.day != null ? <span className="group-day">{props.day}</span> : null}
       {props.plus && "items" in props.plus ? (
         <IconButton

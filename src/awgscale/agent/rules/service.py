@@ -23,7 +23,7 @@ from ..store.documents import Record
 from ..users.models import version_of
 from .compile import Covered, shown_covered
 from .scoped import scoped_rules_text
-from .store import GROUPS, Way, scope_of, way_of
+from .store import GROUPS, SIDE, Way, scope_of, way_of
 
 log = logging.getLogger("awgscale.agent")
 
@@ -187,6 +187,8 @@ def changed(
         elif route is not None:
             rule["on"] = True
             rule["route"] = Way(route.value).value
+        if scope_of(rule) or way_of(rule) is not Way.EXIT:
+            rule.pop(SIDE, None)        # only what goes abroad for everybody is told apart
         if scope_of(rule):
             _names_only(rule, "для отдельных групп")
             if way_of(rule) is not Way.BLOCK and single_server:

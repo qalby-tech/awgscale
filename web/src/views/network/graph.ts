@@ -10,6 +10,7 @@ import { ExitState, RoutingMode, type Client, type Exit, type PanelState, type U
 
 import { RuleRoute, type GroupEdit } from "./pending";
 import { BUSY_BPS, rateOf, type Bucket, type People } from "./people";
+import { Side } from "@/views/sites/types";
 import { RuleWay, type Covered, type Rule } from "./rules";
 import { exitSel, groupSel, POOL_SEL, REST_SEL, ruleSel, userSel, type Selection } from "./selection";
 
@@ -207,7 +208,10 @@ export function buildGraph(input: GraphInput): Graph {
     const covered = Object.keys(input.covered[rule.id] ?? {}).length;
     const scope = input.scopes[rule.id] ?? rule.groups ?? [];
     const scopeNames = scope.map(id => input.userGroups.find(group => group.id === id)?.name ?? "…");
+    const onlyDns = rule.side === Side.Dns;
     const note =
+      (route === RuleRoute.Off ? "выключено · " : "") +
+      (onlyDns ? "только DNS · " : "") +
       (scope.length ? "только: " + scopeNames.join(", ") + " · " : "") +
       (rule.url ? "список по ссылке" : entriesText(rule.items.length)) +
       (covered ? " · " + covered + " перекрыто" : "");
@@ -219,7 +223,7 @@ export function buildGraph(input: GraphInput): Graph {
         place: rules.length + 1,
         name: rule.name,
         note,
-        on: route !== RuleRoute.Off,
+        on: route !== RuleRoute.Off && !onlyDns,
         target: targetOf(route, home),
         staged:
           rule.id in input.routes ||

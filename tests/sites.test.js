@@ -229,7 +229,7 @@ run(async () => {
   n0 = (await posts("/api/sites")).length;
   done = await apply(page);
   p = (await posts("/api/sites")).slice(n0); body = (p[0] || {}).body || { groups: [] };
-  ok(done && p.length === 1 && J(body.groups[0]) === J({ id: null, name: "Ещё список", on: true, url: "https://lists.example.net/ru/abroad.txt" }), "«Применить» sends the new list as name + link: " + J(body.groups[0]));
+  ok(done && p.length === 1 && J(body.groups[0]) === J({ id: null, name: "Ещё список", on: true, side: "both", url: "https://lists.example.net/ru/abroad.txt" }), "«Применить» sends the new list as name + link: " + J(body.groups[0]));
   v = await snap(page);
   ok(v[0].name === "Ещё список" && v[0].count === "2" && v[0].chips.length === 0, "once downloaded the list shows its size (2), still not its entries: count=" + v[0].count);
 
@@ -456,5 +456,24 @@ run(async () => {
   ok(!offered && J(common.items) === J(["shop.toys.example"]),
     "toys.example for «Дом» only does not replace shop.toys.example of a rule for everybody (nor offers to): " + J([offered, common.items]));
   await own.close();
+  // ── whom a group is for: the VPN, the DNS without VPN, or both ─────────────
+  await ctl({ reset: true });
+  const mark = await open(browser, "sites");
+  const sides = name => mark.$$eval(`${card(name)} .sides button`, all => all.map(b => b.textContent + ":" + b.getAttribute("aria-checked")).join());
+  const staged = () => mark.$eval("#siteApply .count", e => +e.textContent);
+  const side = (name, n) => mark.click(`${card(name)} .sides button:nth-child(${n})`);
+  ok((await sides("YouTube")) === "VPN:true,DNS:true", "a group is for both at first: " + await sides("YouTube"));
+  await side("YouTube", 2); await sleep(150);
+  ok((await sides("YouTube")) === "VPN:true,DNS:false" && (await staged()) === 1, "«DNS» pressed: only the VPN, one change staged");
+  await side("YouTube", 1); await sleep(150);
+  ok((await sides("YouTube")) === "VPN:true,DNS:false", "the last mark stays");
+  await side("Список друга", 1); await sleep(150);
+  ok((await sides("Список друга")) === "VPN:false,DNS:true" && (await staged()) === 2, "a list by link has the marks too");
+  ok(await apply(mark), "the marks are applied");
+  const sided = (await sitesNow()).groups;
+  ok(sided.find(g => g.name === "YouTube").side === "vpn" && sided.find(g => g.name === "Список друга").side === "dns" && !("side" in sided.find(g => g.name === "ИИ")), "the server has them: " + J(sided.map(g => [g.name, g.side])));
+  await side("YouTube", 2); await side("Список друга", 1); await sleep(150);
+  ok(await apply(mark) && (await sides("YouTube")) === "VPN:true,DNS:true" && (await sitesNow()).groups.every(g => !g.side), "both again: no mark is kept");
+  await mark.close();
   await finish(browser, [page]);
 });

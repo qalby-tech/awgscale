@@ -21,6 +21,13 @@ MAX_LIST_ENTRIES = 3000             # entries taken from one list
 Moment = Annotated[datetime | None, BeforeValidator(moment_of)]
 
 
+class Side(StrEnum):
+    """Which of the two uses a group of sites, when it is not both."""
+
+    VPN = "vpn"             # the routing of the VPN's people
+    DNS = "dns"             # the DNS without VPN (the smart DNS)
+
+
 class SiteGroup(BaseModel):
     """A group of sites as stored. Either its entries were typed by the admin, or
     — a list by link — they are the file behind `url`, downloaded through an exit.
@@ -32,6 +39,7 @@ class SiteGroup(BaseModel):
     name: str = Field(description="Its name, as the admin typed it")
     on: bool = Field(default=False, description="Whether its entries go abroad now (or directly, for a group that does)")
     direct: bool = Field(default=False, description="Its entries go directly from the entry, never abroad (names only; absent from older records)")
+    side: Side | None = Field(default=None, description="Only the VPN or only the DNS without VPN goes by it; none (or absent): both")
     items: tuple[str, ...] = Field(default=(), description="The entries: domains, patterns, networks")
     auto: str | None = Field(default=None, description="Set for the group whose networks are kept up to date by themselves (telegram)")
     kind: str | None = Field(default=None, description="Only among the block groups: what the group does")

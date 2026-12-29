@@ -204,6 +204,12 @@ def ugroups_payload():
     return {"ok": True, "limit": 30, "v": version(S["ugroups"]), "groups": copy.deepcopy(S["ugroups"])}
 
 
+def sided(group, sent):
+    """The group with the side the page sent: "vpn", "dns", or both — which is no side at all."""
+    plain = {key: held for key, held in group.items() if key != "side"}
+    return dict(plain, side=sent["side"]) if sent.get("side") in ("vpn", "dns") else plain
+
+
 def shown_sites():
     """The groups of sites as «Сайты» sees them: a rule for some groups that goes abroad or directly too, with its "groups" (rules/store.py)."""
     return S["sites"]
@@ -502,14 +508,14 @@ def post(path, d):
                 return 400, {"ok": False, "error": "название группы: от 1 до 40 символов"}
             was = old.get(g.get("id"))
             if g.get("url"):
-                out.append(dict(was, name=name, on=bool(g.get("on"))) if was else
+                out.append(sided(dict(was, name=name, on=bool(g.get("on"))), g) if was else
                            {"id": new_id("a", S["sites"] + out), "name": name, "on": bool(g.get("on")), "url": g["url"], "items": ["x.example", "y.example"], "updated": int(time.time()), "error": ""})
             else:
                 if was and was.get("groups") and any("/" in item for item in g.get("items", [])):
                     return 400, {"ok": False, "error": f"{name}: для отдельных групп людей направляются только сайты, без сетей"}
-                out.append({"id": was["id"] if was else new_id("a", S["sites"] + out), "name": name, "on": bool(g.get("on")), "items": list(g.get("items", [])),
+                out.append(sided({"id": was["id"] if was else new_id("a", S["sites"] + out), "name": name, "on": bool(g.get("on")), "items": list(g.get("items", [])),
                             **({"auto": was["auto"]} if was and was.get("auto") else {}), **({"direct": True} if was and was.get("direct") else {}),
-                            **({"groups": was["groups"]} if was and was.get("groups") else {})})
+                            **({"groups": was["groups"]} if was and was.get("groups") else {})}, g))
         lost = [g["name"] for g in S["sites"] if g.get("auto") and g["id"] not in {x["id"] for x in out}]
         if lost:
             return 400, {"ok": False, "error": f"группу «{lost[0]}» нельзя удалить: её сети обновляются сами. Её можно выключить."}

@@ -29,7 +29,7 @@ from ..sites.models import SiteGroup
 from ..store.documents import Record
 from ..users.models import KnownUser, UserGroup
 from .compile import ROUTING, routing_covered, without
-from .store import GROUPS, scope_of, sites_of, way_of
+from .store import GROUPS, only_dns, scope_of, sites_of, way_of
 
 RULE_SET = "rs_"            # the addresses of the names a rule for groups decides (never "sp_": those are the spaces')
 GROUP_SET = "rg_"           # the tunnel addresses of a group's people
@@ -126,7 +126,7 @@ def scoped_names(rules: Sequence[Record]) -> list[ScopedName]:
     names: dict[str, None] = {}
     listed: set[str] = set()
     for index, rule in enumerate(rules):
-        if not rule.get("on") or way_of(rule) not in ROUTING:
+        if not rule.get("on") or way_of(rule) not in ROUTING or only_dns(rule):
             continue
         rule_covered = covered.get(str(rule.get("id")), {})
         if is_scoped_route(rule):

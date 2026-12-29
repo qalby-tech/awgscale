@@ -7,13 +7,38 @@ import { num, plural, whenText } from "@/lib/format";
 import { Chip, GroupHead } from "@/ui/groups";
 import { Icon, IconName } from "@/ui/Icon";
 
-import { deleteGroup, refreshList, removeItem, renameGroup, toggleAdd, toggleGroup } from "./store";
-import type { DraftGroup } from "./types";
+import { deleteGroup, refreshList, removeItem, renameGroup, toggleAdd, toggleGroup, toggleSide } from "./store";
+import { Side, type DraftGroup } from "./types";
 
 /** How many found entries of a list by link are shown before «+N». */
 const FOUND_SHOWN = 12;
 
 type Hit = (text: string) => boolean;
+
+const SIDES = [
+  { side: Side.Vpn, label: "VPN" },
+  { side: Side.Dns, label: "DNS" },
+] as const;
+
+/** Which of the two goes by the group. */
+function SideMarks({ group }: { group: DraftGroup }) {
+  if (group.direct || group.scope.length) return null; // only the VPN knows such a group
+  return (
+    <span className="sides" role="group" aria-label={"Область: " + group.name}>
+      {SIDES.map(({ side, label }) => (
+        <button
+          key={side}
+          type="button"
+          role="checkbox"
+          aria-checked={group.side === Side.Both || group.side === side}
+          onClick={() => toggleSide(group.key, side)}
+        >
+          {label}
+        </button>
+      ))}
+    </span>
+  );
+}
 
 /** A list by link: its entries are the file's, shown only when searched for. */
 export function ListCard({ group, found }: { group: DraftGroup; found: string[] }) {
@@ -27,6 +52,7 @@ export function ListCard({ group, found }: { group: DraftGroup; found: string[] 
         name={group.name}
         on={group.on}
         link
+        marks={<SideMarks group={group} />}
         count={id ? num(group.items.length) : null}
         onToggle={() => toggleGroup(group.key)}
         onRefresh={id ? () => void refreshList(id) : null}
@@ -109,6 +135,7 @@ export function GroupCard(props: GroupCardProps) {
         name={group.name}
         on={group.on}
         tag={tagOf(group, props.people)}
+        marks={<SideMarks group={group} />}
         count={group.items.length + props.nets}
         onToggle={() => toggleGroup(group.key)}
         plus={{ label: "Добавить в «" + group.name + "»", pressed: props.adding, onClick: () => toggleAdd(group.key) }}

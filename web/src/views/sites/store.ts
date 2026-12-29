@@ -25,7 +25,7 @@ import { isLocked, Lock, refreshState, withLock } from "@/store/core";
 import { menuIsOpen } from "@/ui/menu";
 import { fail, toast, toastError } from "@/ui/toast";
 
-import type { DraftGroup, Probe, ProbeWay, SiteGroup, Sites } from "./types";
+import { Side, type DraftGroup, type Probe, type ProbeWay, type SiteGroup, type Sites } from "./types";
 import { isTextField } from "@/lib/dom";
 
 const DEFAULT_LIMIT = 500;
@@ -101,6 +101,7 @@ const toDraft = (groups: SiteGroup[]): DraftGroup[] =>
     on: !!group.on,
     direct: !!group.direct,
     scope: group.groups?.slice() ?? [],
+    side: group.side ?? Side.Both,
     items: group.items.slice(),
     auto: group.auto || null,
     url: group.url || null,
@@ -143,6 +144,7 @@ export function dirtyCount(sites: Sites | null, draft: DraftGroup[] | null): num
     else {
       if (staged.name !== group.name) count++;
       if (staged.on !== !!group.on) count++;
+      if (staged.side !== (group.side ?? Side.Both)) count++;
     }
   });
   return count + draft.filter(group => !group.id).length;
@@ -192,6 +194,13 @@ const editGroup = (key: string, patch: (group: DraftGroup) => Partial<DraftGroup
   editDraft(draft => draft.map(group => (group.key === key ? { ...group, ...patch(group) } : group)));
 
 export const toggleGroup = (key: string): void => editGroup(key, group => ({ on: !group.on }));
+const OTHER_SIDE = { [Side.Vpn]: Side.Dns, [Side.Dns]: Side.Vpn } as const;
+/** One of the two marks pressed; the last one stays: nobody going by a group is its switch. */
+export const toggleSide = (key: string, side: Side.Vpn | Side.Dns): void =>
+  editGroup(key, group => {
+    if (group.side === Side.Both) return { side: OTHER_SIDE[side] };
+    return group.side === side ? {} : { side: Side.Both };
+  });
 export const renameGroup = (key: string, name: string): void => editGroup(key, () => ({ name }));
 export const removeItem = (key: string, text: string): void =>
   editGroup(key, group => ({ items: group.items.filter(item => item !== text) }));
@@ -302,6 +311,7 @@ export function createGroup(name: string): void {
   const group: DraftGroup = {
     direct: false,
     scope: [],
+    side: Side.Both,
     key: tmpKey(),
     id: null,
     name,
@@ -352,6 +362,7 @@ export function addLink(name: string, url: string): LinkRefusal | null {
         on: true,
         direct: false,
         scope: [],
+        side: Side.Both,
         items: [],
         auto: null,
         url,
@@ -378,8 +389,8 @@ export function addFromProbe(key: string, domain: string): void {
 
 const toWire = (group: DraftGroup) =>
   group.url
-    ? { id: group.id || null, name: group.name, on: group.on, url: group.url }
-    : { id: group.id || null, name: group.name, on: group.on, items: group.items };
+    ? { id: group.id || null, name: group.name, on: group.on, side: group.side, url: group.url }
+    : { id: group.id || null, name: group.name, on: group.on, side: group.side, items: group.items };
 
 /** → whether the staged groups were saved (false when refused, or when another change is still running). */
 export async function applySites(): Promise<boolean> {
@@ -487,6 +498,7 @@ export function routeOf(draft: DraftGroup[], host: string): { through: DraftGrou
   const has = (group: DraftGroup) =>
     !group.url &&
     !group.scope.length &&
+    group.side !== Side.Dns &&
     group.items.some(text => kindOf(text) !== EntryKind.Net && routeMatches(text, host));
   const through = draft.find(group => group.on && has(group)) ?? null;
   return { through, idle: through ? null : (draft.find(group => !group.on && has(group)) ?? null) };

@@ -9,10 +9,12 @@ from ..labels import clean_label
 from ..users.models import version_of
 from .entries import checked_entries, is_network
 from .lists import link_of
-from .models import MAX_ENTRIES, MAX_GROUPS, MAX_SITE_LISTS, SiteGroup
+from .models import MAX_ENTRIES, MAX_GROUPS, MAX_SITE_LISTS, Side, SiteGroup
 
 AUTOMATIC_TELEGRAM = "telegram"
 EDITED_OF_A_LIST = ("id", "name", "on", "url")
+SIDE_FIELD = "side"
+BOTH_SIDES = "both"             # as the page sends it: stored as no side at all
 SCOPE_FIELD = "groups"          # a rule for some groups of people (rules/store.py GROUPS): only the canvas sets it
 
 NewId = Callable[[Collection[str]], str]
@@ -31,13 +33,26 @@ def for_everybody(groups: Sequence[SiteGroup]) -> list[SiteGroup]:
 
 
 def flat_entries(groups: Sequence[SiteGroup]) -> list[str]:
-    """The flat list the routing uses: the entries of the groups that are on (and go abroad)."""
-    return _entries(group for group in groups if group.on and not group.direct)
+    """The flat list the routing uses: the entries of the groups that are on (and go abroad), but those only for the DNS without VPN."""
+    return _entries(group for group in groups if group.on and not group.direct and group.side is not Side.DNS)
 
 
 def direct_entries(groups: Sequence[SiteGroup]) -> list[str]:
     """The names the groups that go directly send around the exits."""
     return _entries(group for group in groups if group.on and group.direct)
+
+
+def for_dns(groups: Sequence[SiteGroup]) -> list[SiteGroup]:
+    """The groups the DNS without VPN goes by, as if they were for both: `flat_entries` of them is its list."""
+    return [group.model_copy(update={SIDE_FIELD: None}) for group in groups if group.side is not Side.VPN]
+
+
+def checked_side(sent: dict[str, Any], previous: SiteGroup | None) -> Side | None:
+    """The side as the page sends it; a page that does not know it keeps what is stored. Raises ValueError."""
+    if SIDE_FIELD not in sent:
+        return previous.side if previous is not None else None
+    side = sent[SIDE_FIELD]
+    return None if side in (None, BOTH_SIDES) else Side(side)
 
 
 def _entries(groups: Iterable[SiteGroup]) -> list[str]:
@@ -58,7 +73,7 @@ def typed_entries(groups: Sequence[SiteGroup]) -> list[str]:
 
 def automatic_on(groups: Sequence[SiteGroup]) -> bool:
     """Is the group whose networks update by themselves switched on."""
-    return any(group.auto == AUTOMATIC_TELEGRAM and group.on for group in groups)
+    return any(group.auto == AUTOMATIC_TELEGRAM and group.on and group.side is not Side.DNS for group in groups)
 
 
 def version_of_sites(groups: Sequence[SiteGroup]) -> str:
@@ -68,7 +83,8 @@ def version_of_sites(groups: Sequence[SiteGroup]) -> str:
     edited: list[dict[str, Any]] = []
     for group in groups:
         record = group.wire()
-        edited.append({key: record.get(key) for key in EDITED_OF_A_LIST} if group.by_link else record)
+        side = {SIDE_FIELD: record[SIDE_FIELD]} if record.get(SIDE_FIELD) else {}
+        edited.append({**{key: record.get(key) for key in EDITED_OF_A_LIST}, **side} if group.by_link else record)
     return version_of(edited)
 
 
@@ -105,6 +121,10 @@ def checked_groups(raw: object, old: Sequence[SiteGroup], new_id: NewId, kinds: 
         previous = stored.get(group_id) if isinstance(group_id, str) and group_id not in ids else None
         known = previous is not None
         switched_on = bool(sent.get("on"))
+        try:
+            side = checked_side(sent, previous) if lists else None
+        except ValueError:
+            raise ValueError("некорректные данные") from None
         if lists and ((previous is not None and previous.by_link) or (not known and sent.get("url") is not None)):
             if previous is not None:
                 listed = SiteGroup(
@@ -117,6 +137,8 @@ def checked_groups(raw: object, old: Sequence[SiteGroup], new_id: NewId, kinds: 
                     raise ValueError(f"{name}: нужна ссылка на файл списка, начинается с https://")
                 listed = SiteGroup(id=new_id(ids | set(stored)), name=name, on=switched_on, url=link.url, items=(), updated=None, error="", skipped=0)
                 new_lists.add(listed.id)
+            if side is not None:
+                listed = listed.model_copy(update={SIDE_FIELD: side})
             if listed.url in links:
                 raise ValueError(f"{name}: этот список уже подключён")
             assert listed.url is not None
@@ -149,6 +171,8 @@ def checked_groups(raw: object, old: Sequence[SiteGroup], new_id: NewId, kinds: 
             if (previous is not None and previous.auto) or any(is_network(entry) for entry in entries):
                 raise ValueError(f"{name}: напрямую направляются только сайты, без сетей")
             fields["direct"] = True
+        if side is not None and not direct and not scope:
+            fields[SIDE_FIELD] = side       # a group sent directly, or for some people, is the VPN's alone anyway
         if kinds:
             sent_kind = sent.get("kind")
             fields["kind"] = (previous.kind if previous is not None else None) or (sent_kind if sent_kind in kinds else kinds[0])

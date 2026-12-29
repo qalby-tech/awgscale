@@ -264,3 +264,9 @@ less.
 * Right after the conversion a name may carry a few more tags than its lists have (only clients the
   earlier file did not name can notice: a new rule variant, a newly made group); the download that
   follows within the same minute puts it right.
+
+## The mark VPN / DNS of a group of sites
+
+An agent of a version before the mark does not know `side`: it writes the VPN's whole list for the DNS
+without VPN again, so what was only the VPN's opens through the DNS too, and what was only the DNS's goes
+abroad for the VPN. Its first save of «Сайты» drops the marks: set them again after coming back.

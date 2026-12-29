@@ -1,6 +1,13 @@
 /** «Через заграницу»: what the server keeps and what the page stages on top of it. */
 import type { Conflict, RoutingMode } from "@/lib/types";
 
+/** Which of the two goes by a group. */
+export enum Side {
+  Both = "both",
+  Vpn = "vpn",
+  Dns = "dns",
+}
+
 export interface SiteGroup {
   id: string;
   name: string;
@@ -9,6 +16,8 @@ export interface SiteGroup {
   direct?: boolean;
   /** The groups of people it is for (set on the canvas); absent: everybody. */
   groups?: string[];
+  /** Only the VPN or only the DNS without VPN goes by it; absent: both. */
+  side?: Side | null;
   items: string[];
   /** A group that also carries networks the server keeps up to date itself. */
   auto?: string | null;
@@ -42,6 +51,7 @@ export interface DraftGroup {
   direct: boolean;
   /** The ids of the groups of people it is for; empty: everybody. The page shows it and never changes it. */
   scope: string[];
+  side: Side;
   items: string[];
   auto: string | null;
   url: string | null;

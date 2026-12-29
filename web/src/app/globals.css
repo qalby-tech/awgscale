@@ -346,6 +346,11 @@ span.chip-t{cursor:default}
 .group.off .chip .star{color:inherit}
 .group.off .chip.hit{color:var(--accent)}
 .icon-btn.pressed,.icon-btn.pressed:hover{background:var(--ink);color:var(--on-ink)}
+.sides{flex:none;display:flex;gap:4px;margin-right:4px}
+.sides button{height:28px;padding:0 9px;border:0;border-radius:7px;background:none;box-shadow:inset 0 0 0 1px var(--line2);color:var(--muted);font-size:12px;font-weight:500;cursor:pointer}
+.sides button[aria-checked=true]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent);font-weight:600}
+.group.off .sides button{opacity:.6}
+@media (max-width:519px){.group-head:has(.sides){flex-wrap:wrap}.group-head:has(.sides) .group-name{flex:1 1 0}.group-head:has(.sides) .spacer{display:none}.sides{order:1;flex-basis:100%;padding:2px 0 4px 4px}.sides button{height:32px;padding:0 14px}}
 .group-ic{flex:none;display:flex;color:var(--muted)}
 .group-day{padding:0 6px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .group-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:0 10px 0 12px;font-size:12.5px;color:var(--muted)}

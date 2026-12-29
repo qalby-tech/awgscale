@@ -7,6 +7,7 @@ import { create } from "zustand";
 
 import { api, isAuthError } from "@/lib/api";
 import { fail } from "@/ui/toast";
+import { Side } from "@/views/sites/types";
 
 /** Where a rule leads when it is on (stored with it). */
 export enum RuleWay {
@@ -25,6 +26,8 @@ export interface Rule {
   url?: string | null;
   /** The group whose networks are kept up to date by themselves. */
   auto?: string | null;
+  /** "dns": only the DNS without VPN goes by it, nothing of the network does; "vpn" or absent: the network does. */
+  side?: Side | null;
   /** The groups of people it is for; absent or empty: everybody. */
   groups?: string[];
 }

@@ -6,7 +6,6 @@
 import sys
 from pathlib import Path
 
-OUT = Path(sys.argv[1])
 BG = "#0F172A"; CARD = "#192134"; MUTED = "#94A3B8"; LINE = "#2B3650"; GREEN = "#22C55E"; WHITE = "#FFFFFF"
 FONT = "DejaVu Sans, sans-serif"
 W, H = 900, 600
@@ -110,6 +109,8 @@ cards["router"] = svg(
     + caption(90, 390, [(1, "Серверы DNS → Добавить"), (2, "Тип: DNS-over-HTTPS")]) + caption(520, 390, [(3, "Вставьте ссылку"), (4, "Без DNS провайдера")])
 )
 
-for name, content in cards.items():
-    (OUT / f"{name}.svg").write_text(content)
-print(len(cards))
+if __name__ == "__main__":
+    out = Path(sys.argv[1])
+    for name, content in cards.items():
+        (out / f"{name}.svg").write_text(content)
+    print(len(cards))

@@ -23,6 +23,9 @@ from ..store.store import Store, StoreTransaction, same
 
 RULES_MOVED_KEY = "moved:rules"
 ROUTE = "route"
+SIDE = "side"               # a group of sites only for the VPN or only for the DNS without VPN; absent: both (sites/models.py Side)
+DNS_SIDE = "dns"
+VPN_SIDE = "vpn"
 GROUPS = "groups"           # the groups of people a rule is for; absent or empty: everybody
 RULE_ONLY = (GROUPS,)       # what only the canvas sets: a save of «Сайты» or «Блокируется» does not know it and keeps it
 DIRECT = "direct"
@@ -55,6 +58,16 @@ def scope_of(rule: Record) -> list[str]:
     """The groups of people a rule is for; empty: everybody."""
     groups = rule.get(GROUPS)
     return [group for group in groups if isinstance(group, str)] if isinstance(groups, list) else []
+
+
+def only_dns(rule: Record) -> bool:
+    """A group of sites only the DNS without VPN goes by: for the VPN's routing and the blocker it is not there."""
+    return rule.get(SIDE) == DNS_SIDE
+
+
+def as_dns_sees(rules: Sequence[Record]) -> list[Record]:
+    """The list as the DNS without VPN goes by it: without what is only the VPN's, the rest as if for both."""
+    return [{key: held for key, held in rule.items() if key != SIDE} for rule in rules if rule.get(SIDE) != VPN_SIDE]
 
 
 def way_of(rule: Record) -> Way:

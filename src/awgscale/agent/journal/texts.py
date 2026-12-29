@@ -129,6 +129,14 @@ def _user_groups(before: Before, reply: Reply) -> Sentence:
     return _sentence(parts, SHOWN_GROUP_CHANGES)
 
 
+SIDE_WORDS = {"vpn": "только VPN", "dns": "только DNS"}
+BOTH_SIDES_WORDS = "VPN и DNS"
+
+
+def _side_words(group: Mapping[str, Any]) -> str:
+    return SIDE_WORDS.get(str(group.get("side")), BOTH_SIDES_WORDS)
+
+
 def _site_group_changes(group: Mapping[str, Any], old: Mapping[str, Any] | None) -> list[str]:
     by_link = bool(group.get("url"))
     if old is None:
@@ -139,6 +147,8 @@ def _site_group_changes(group: Mapping[str, Any], old: Mapping[str, Any] | None)
         parts.append(f"«{old.get('name')}» переименована в «{group.get('name')}»")
     if bool(group.get("on")) != bool(old.get("on")):
         parts.append(f"«{group.get('name')}» " + ("включена" if group.get("on") else "выключена"))
+    if _side_words(group) != _side_words(old):
+        parts.append(f"«{group.get('name')}»: {_side_words(group)}")
     had = set(old.get("items", []))
     has = set(group.get("items", []))
     added = [item for item in group.get("items", []) if item not in had]

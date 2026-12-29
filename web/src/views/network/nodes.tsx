@@ -116,7 +116,7 @@ function RuleBlock({ id, data }: NodeProps<RuleNode>) {
           </i>
           <b>{data.name}</b>
         </span>
-        <small>{data.on ? data.note : "выключено · " + data.note}</small>
+        <small>{data.note}</small>
       </Pickable>
     </>
   );

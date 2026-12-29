@@ -60,6 +60,13 @@ Tests at the last commit: app tunnel 55/55, app deb 14/14, app core 70, app UI 5
 * Conclusion: the two edges carry everything without the exit-only server. The open question is the
   hosting plans' monthly traffic (about +1 TB a month on the remaining two).
 
+### Sites: what goes by a group
+
+* Every group of «Сайты» is marked VPN, DNS or both (no mark stored: both). `side` in the stored rule.
+* The DNS without VPN has a list of its own (`lists/domains-exit.txt`, `Routing.share`): the groups that are
+  not only the VPN's. A change of it alone never restarts the VPN's resolver.
+* Not deployed yet. After the deploy the groups not meant for the DNS are to be marked VPN only.
+
 ## Planned
 
 ### SDK and apps

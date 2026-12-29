@@ -13,14 +13,15 @@ A name under a domain that is routed otherwise works only when its rule stands a
 the sets of addresses always take the most specific name, and the order shown is the order that acts. Networks
 (Telegram's, a list's) take no part: no blocked or direct rule holds one. Nor do the lists by link: thousands of
 names each, kept up to date by themselves, they neither cover nor are covered. A rule for some groups of people
-covers nobody: everybody else goes by the rules below it; a rule for everybody above it covers it as any other."""
+covers nobody: everybody else goes by the rules below it; a rule for everybody above it covers it as any other.
+A group only for the DNS without VPN takes no part: that DNS has a list of its own (store.as_dns_sees)."""
 from __future__ import annotations
 
 from typing import Sequence
 
 from ..sites.entries import covers, is_network
 from ..store.documents import Record
-from .store import Way, scope_of, way_of
+from .store import Way, only_dns, scope_of, way_of
 
 ROUTING: frozenset[Way] = frozenset({Way.EXIT, Way.DIRECT})
 EVERY: frozenset[Way] = frozenset(Way)
@@ -33,7 +34,7 @@ def _covered(rules: Sequence[Record], counted: frozenset[Way], only: frozenset[W
     above: list[tuple[str, str]] = []           # (entry, its rule's name), of the rules on, in order
     covered: Covered = {}
     for rule in rules:
-        if not rule.get("on") or rule.get("url"):
+        if not rule.get("on") or rule.get("url") or only_dns(rule):
             continue
         way = way_of(rule)
         entries = [entry for entry in rule.get("items") or [] if isinstance(entry, str) and not is_network(entry)]

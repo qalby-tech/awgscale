@@ -268,7 +268,7 @@ class RoutingFiles:
     domains_ipset: Path             # compiled for the resolver: names → sets
     domains_scoped: Path            # the names each rule for some groups decides: "rs_<rule> name" (rules/scoped.py)
     scoped_retry: Path              # present while those names could not be given to the resolver: tried again (ScopedNamesRetry)
-    domains_shared: Path            # the flat list again, for the DNS-without-VPN container
+    domains_shared: Path            # what the DNS-without-VPN container goes by: a list of its own (share)
     resolver_yaml: Path             # the resolver's own settings: told where its file of sets is
     route_mode: Path                # the mode, as the rules read it at boot
 
@@ -356,8 +356,6 @@ class Routing:
         scoped = self.__scoped_names()
         legacy = ipset_text(exit_text, direct_text)
         write_file(self.__files.domains_ipset, legacy, PUBLIC_MODE)
-        self.__files.domains_shared.parent.mkdir(parents=True, exist_ok=True)
-        write_file(self.__files.domains_shared, exit_text, PUBLIC_MODE)
         reset = NamesReset(False, "сторож не ответил")
         given: list[ScopedName] = []
         try:
@@ -387,6 +385,17 @@ class Routing:
             raise NotApplied("блокировщик не запустился: " + started.said.strip()[-SHOWN_KEEPER_REASON:])
         if not reset.ok:
             raise NotApplied(reset.said.strip()[-SHOWN_REASON:] or "ошибка")
+
+    def share(self, groups: Sequence[SiteGroup]) -> bool:
+        """Gives the DNS without VPN its list (groups.for_dns): it reads the file again by itself, nothing is restarted
+        and the VPN's people notice nothing. → whether the list was another one."""
+        entries = flat_entries(groups)
+        shared = self.__files.domains_shared
+        if shared.exists() and sorted(entries) == sorted(listed_lines(shared)):
+            return False
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        write_file(shared, "".join(entry + "\n" for entry in entries), PUBLIC_MODE)
+        return True
 
     async def follow(self, groups: Sequence[SiteGroup], scoped: Sequence[ScopedName] = ()) -> None:
         """Makes the routing follow these groups (and the names the rules for some groups decide): the flat list, the

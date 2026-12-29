@@ -21,12 +21,12 @@ from ..ports import BlockFollower, BlockGroups, Blocker, ListSource, ModeStore, 
 from ..store.documents import Record
 from ..rules.compile import routing_covered, shown_covered
 from ..rules.scoped import ScopedName, scoped_names, scoped_rules_text
-from ..rules.store import Part, is_scoped_way
+from ..rules.store import Part, as_dns_sees, is_scoped_way
 from .blocked import blocked_by
 from .entries import DOMAIN_RE, covers, is_network, resolver_names
-from .groups import NewId, checked_groups, direct_entries, flat_entries, for_everybody, typed_entries, version_of_sites
+from .groups import NewId, checked_groups, direct_entries, flat_entries, for_dns, for_everybody, typed_entries, version_of_sites
 from .lists import ListFailed
-from .models import Blocked, Checked, Probed, Route, SiteGroup, SitesShown, Via, WaySeen
+from .models import Blocked, Checked, Probed, Route, Side, SiteGroup, SitesShown, Via, WaySeen
 from .probe import PROBE_PATH_RE, ways_of
 from .routing import UPSTREAM_BYTES, NotApplied, Routing, text_or_empty, upstreams_fit
 
@@ -89,7 +89,18 @@ class SitesService:
         (rules/compile.py), and a rule for some groups is not among them (it acts for their people only, rules/scoped.py)."""
         if self.__rules is None:
             return for_everybody(groups)
+        return self.__left(groups, await self.__rules.preview(Part.SITES, [group.wire() for group in groups]))
+
+    async def __acting_dns(self, groups: Sequence[SiteGroup]) -> list[SiteGroup]:
+        """The same for the DNS without VPN: without the groups that are only the VPN's."""
+        if self.__rules is None:
+            return for_dns(for_everybody(groups))
         rules = await self.__rules.preview(Part.SITES, [group.wire() for group in groups])
+        return self.__left(for_dns(groups), as_dns_sees(rules))
+
+    @staticmethod
+    def __left(groups: Sequence[SiteGroup], rules: Sequence[Record]) -> list[SiteGroup]:
+        """The groups for everybody without the entries a rule above already names."""
         theirs = {str(rule.get("id")) for rule in rules if is_scoped_way(rule)}
         covered = routing_covered(rules)
         return [
@@ -168,7 +179,7 @@ class SitesService:
         """Stores the groups and, if the routed set changed, applies it. If that
         fails, the previous set is applied again and nothing is stored: every
         user's DNS runs on this, so it is never left on a set that did not come
-        up. → whether the routing was applied. Raises NotSaved."""
+        up. → whether anything was applied. Raises NotSaved."""
         acting = await self.__acting(groups)
         scoped = await self.__scoped(groups)
         entries = flat_entries(acting)
@@ -193,6 +204,11 @@ class SitesService:
                     await self.__back(old, NotApplied(reason), changed=changed)
                 # a change for everybody is never stopped by the chain of the rules for groups (the next change tries it again)
                 log.warning("sites: the chain of the rules for groups not loaded: %s", reason[:SHOWN_STORED_ERROR])
+        shared = False
+        try:
+            shared = self.__routing.share(await self.__acting_dns(groups))
+        except OSError as failed:
+            await self.__back(old, NotApplied("список DNS не записан: " + str(failed)[:SHOWN_STORED_ERROR]), changed=changed)
         await self.__store.save(groups)
         await self.__follow_blocking()
         self.__nudge_profiles()
@@ -200,7 +216,7 @@ class SitesService:
             # entries typed by the admin are resolved right away; a list by link is
             # thousands of names, and those are learned as users ask for them
             await self.__routing.prewarm([*typed_entries(acting), *typed_scoped(scoped)])
-        return changed
+        return changed or shared
 
     async def __back(self, old: Sequence[SiteGroup], failed: NotApplied, changed: bool) -> None:
         """A change that did not come up: the routing (when this change had applied it) and the chain of the rules for
@@ -263,11 +279,13 @@ class SitesService:
         if not upstreams_fit(entries, self.__routing.mode(), self.__upstream_bytes, direct_entries(acting)):
             raise self.__too_many(entries)
         if not self.__routing.changed(acting, scoped):
+            self.__routing.share(await self.__acting_dns(stored))
             return False
         try:
             await self.__routing.follow(acting, scoped)
         except NotApplied as failed:
             raise Refused(str(failed)) from None
+        self.__routing.share(await self.__acting_dns(stored))
         await self.__routing.prewarm([*typed_entries(acting), *typed_scoped(scoped)])
         return True
 
@@ -366,7 +384,8 @@ class SitesService:
         if self.__routing.mode() is not RouteMode.LIST:
             vpn = Route(via=Via.EXIT, group=None, rule=None)
             dns = vpn
-        groups = await self.__acting(await self.__store.read())      # in the order of the rules, what acts
+        stored = await self.__store.read()
+        groups = await self.__acting(stored)      # in the order of the rules, what acts
         # a group sent directly is asked first: its names leave from here, whatever the mode or the other groups
         for group in groups:
             if not (group.on and group.direct):
@@ -376,17 +395,28 @@ class SitesService:
                     direct = Route(via=Via.DIRECT, group=group.name, rule=entry)
                     return Checked(host=host, vpn=direct, dns=direct, blocked=await self.__blocked(host))
         for group in groups:
-            if not group.on or group.direct:
+            if not group.on or group.direct or group.side is Side.DNS:
                 continue
             for entry in group.items:
                 if is_network(entry):
                     continue
-                if dns.via is Via.DIRECT and covers(entry, host):
-                    dns = Route(via=Via.EXIT, group=group.name, rule=entry)
                 wide = next(iter(resolver_names([entry])), None)
                 if vpn.via is Via.DIRECT and wide and covers(wide, host):
                     vpn = Route(via=Via.EXIT, group=group.name, rule=wide)
+        if dns.via is Via.DIRECT:
+            dns = self.__dns_route(await self.__acting_dns(stored), host)
         return Checked(host=host, vpn=vpn, dns=dns, blocked=await self.__blocked(host))
+
+    @staticmethod
+    def __dns_route(groups: Sequence[SiteGroup], host: str) -> Route:
+        """Where the DNS without VPN sends a name: the first entry of its list that names it."""
+        for group in groups:
+            if not group.on or group.direct:
+                continue
+            for entry in group.items:
+                if not is_network(entry) and covers(entry, host):
+                    return Route(via=Via.EXIT, group=group.name, rule=entry)
+        return Route(via=Via.DIRECT)
 
     async def probe(self, request: Probe) -> Probed:
         """Does this site open directly from here, and through each exit? For the
