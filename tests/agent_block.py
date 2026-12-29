@@ -868,8 +868,11 @@ def t_block_lifted():
         service = BlockService(adguard=AdGuard(AdGuardClient(world.adguard.url, Path(world.cred))), groups=None, counters=None, tops=None, filters_dir=Path(world.dir),
                                rules=Rules(rules), members=Members())
         await service.follow()
-        return list(world.adguard.rules)
+        assert world.adguard.rules[-len(never):] == never
+        return list(world.adguard.rules)[:-len(never)]
 
+    never = ["@@||tnc*.tiktokv.com^", "@@||tnc*.tiktokv.us^"]        # last in every set of rules, whatever is blocked
+    ok(LOOP.run_until_complete(lines([])) == [], "ничего не блокируется — остаются только имена, которые не блокирует ни один список")
     plain = [{"id": "b00001", "name": "Блок", "on": True, "route": "block", "items": ["vk.com", "tiktok.com"]}]
     ok(LOOP.run_until_complete(lines(plain)) == ["||vk.com^", "||tiktok.com^"], "без правил для групп — как было")
     rules = [{"id": "s00001", "name": "Детям vk", "on": True, "route": "direct", "groups": ["g00001"], "items": ["vk.com"]}, *plain,

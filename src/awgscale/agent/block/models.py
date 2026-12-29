@@ -12,6 +12,9 @@ from ..store.documents import Record
 MAX_BLOCK_LISTS = 8
 BLOCK_KIND = "block"
 ALLOW_MARK = "allow"
+# Never blocked, whatever the lists say. TikTok's app learns from these names which servers to ask; the ad list
+# «AdGuard DNS filter» has them, and an app that cannot ask stays on the servers it was given before.
+NEVER_BLOCKED = ("tnc*.tiktokv.com", "tnc*.tiktokv.us")
 SAFE_BROWSING_TITLE = "Опасные сайты"
 # names shown in the panel for AdGuard's own block lists; any other list was attached by the admin by link
 LIST_TITLES: Mapping[str, str] = {

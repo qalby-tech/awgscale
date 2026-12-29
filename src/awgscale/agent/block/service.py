@@ -21,7 +21,7 @@ from ..store.documents import Record
 from ..users.models import version_of
 from .entries import clean_groups, clean_label
 from .links import clean_list_url, host_is_public
-from .models import BLOCK_KIND, LIST_TITLES, MAX_BLOCK_LISTS, SAFE_BROWSING_TITLE, BlockShown, ListChange, ListShown, SafeBrowsingShown, is_allow_group
+from .models import BLOCK_KIND, LIST_TITLES, MAX_BLOCK_LISTS, NEVER_BLOCKED, SAFE_BROWSING_TITLE, BlockShown, ListChange, ListShown, SafeBrowsingShown, is_allow_group
 
 SHOWN_REASON = 120
 LIST_NAME_LENGTH = 40
@@ -165,7 +165,8 @@ class BlockService:
         understands `*` in it) — but an entry a rule above names is left to that rule (rules/compile.py), and a
         rule for some groups of people blocks only their addresses: ||name^$client='172.16.17.5'|'172.16.17.9'.
         A rule for some groups that sends a name abroad or directly, above, unblocks it for its people only:
-        ||name^$client=~'172.16.17.5' (only this rule is lifted for them, not the block lists)."""
+        ||name^$client=~'172.16.17.5' (only this rule is lifted for them, not the block lists).
+        Last come the names no list may block (NEVER_BLOCKED)."""
         whole: Sequence[Record] = []
         if self.__rule_list is not None:
             whole = rules_now if rules_now is not None else await self.__rule_list.preview(Part.BLOCK, groups)
@@ -196,6 +197,7 @@ class BlockService:
                 ips = sorted(ips_of(scope) - spared)
                 if ips:                               # a rule for groups that have nobody now blocks nobody
                     lines.append("||" + entry + "^$client=" + "|".join(f"'{ip}'" for ip in ips))
+        lines.extend("@@||" + entry + "^" for entry in NEVER_BLOCKED)
         return lines
 
     async def __set_rules(self, groups: Sequence[Record], rules_now: Sequence[Record] | None = None, users: Sequence[KnownUser] | None = None) -> None:
