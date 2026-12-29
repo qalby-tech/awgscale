@@ -12,9 +12,25 @@ from ..store.documents import Record
 MAX_BLOCK_LISTS = 8
 BLOCK_KIND = "block"
 ALLOW_MARK = "allow"
-# Never blocked, whatever the lists say. TikTok's app learns from these names which servers to ask; the ad list
-# «AdGuard DNS filter» has them, and an app that cannot ask stays on the servers it was given before.
-NEVER_BLOCKED = ("tnc*.tiktokv.com", "tnc*.tiktokv.us")
+# Never blocked, whatever the lists say.
+NEVER_BLOCKED = (
+    # TikTok's app learns from these which servers to ask; an app that cannot stays on those it was given before
+    "tnc*.tiktokv.com",
+    "tnc*.tiktokv.us",
+    # Binance's files (the same as on bnbstatic.com), taken for a threat by «Угрозы»
+    "bscdnweb.com",
+    # mining pools: the lists have them for the hidden miners that use them too
+    "moneroocean.stream",
+    "supportxmr.com",
+    "hashvault.pro",
+    "c3pool.com",
+    "c3pool.org",
+    "rplant.xyz",
+    "miner.rocks",
+    "poolin.com",
+    "xmrig.com",
+    "2miners.com",
+)
 SAFE_BROWSING_TITLE = "Опасные сайты"
 # names shown in the panel for AdGuard's own block lists; any other list was attached by the admin by link
 LIST_TITLES: Mapping[str, str] = {

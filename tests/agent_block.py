@@ -42,6 +42,7 @@ from awgscale.agent.adguard.api import AdGuard  # noqa: E402
 from awgscale.agent.adguard.client import AdGuardClient, AdGuardLoginRefused  # noqa: E402
 from awgscale.agent.block import entries, links  # noqa: E402
 from awgscale.agent.block.counters import AdGuardCounters  # noqa: E402
+from awgscale.agent.block.models import NEVER_BLOCKED  # noqa: E402
 from awgscale.agent.block.service import BlockService
 from awgscale.agent.payloads import decode
 from awgscale.agent.rules.service import RulesService
@@ -871,7 +872,7 @@ def t_block_lifted():
         assert world.adguard.rules[-len(never):] == never
         return list(world.adguard.rules)[:-len(never)]
 
-    never = ["@@||tnc*.tiktokv.com^", "@@||tnc*.tiktokv.us^"]        # last in every set of rules, whatever is blocked
+    never = [f"@@||{name}^" for name in NEVER_BLOCKED]        # last in every set of rules, whatever is blocked
     ok(LOOP.run_until_complete(lines([])) == [], "ничего не блокируется — остаются только имена, которые не блокирует ни один список")
     plain = [{"id": "b00001", "name": "Блок", "on": True, "route": "block", "items": ["vk.com", "tiktok.com"]}]
     ok(LOOP.run_until_complete(lines(plain)) == ["||vk.com^", "||tiktok.com^"], "без правил для групп — как было")

@@ -781,7 +781,18 @@
       "||new.example^",
       "||n.example^",
       "@@||tnc*.tiktokv.com^",
-      "@@||tnc*.tiktokv.us^"
+      "@@||tnc*.tiktokv.us^",
+      "@@||bscdnweb.com^",
+      "@@||moneroocean.stream^",
+      "@@||supportxmr.com^",
+      "@@||hashvault.pro^",
+      "@@||c3pool.com^",
+      "@@||c3pool.org^",
+      "@@||rplant.xyz^",
+      "@@||miner.rocks^",
+      "@@||poolin.com^",
+      "@@||xmrig.com^",
+      "@@||2miners.com^"
      ]
     }
    ]
@@ -823,7 +834,18 @@
    "||new.example^",
    "||n.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   true,
   [
@@ -938,7 +960,18 @@
     {
      "rules": [
       "@@||tnc*.tiktokv.com^",
-      "@@||tnc*.tiktokv.us^"
+      "@@||tnc*.tiktokv.us^",
+      "@@||bscdnweb.com^",
+      "@@||moneroocean.stream^",
+      "@@||supportxmr.com^",
+      "@@||hashvault.pro^",
+      "@@||c3pool.com^",
+      "@@||c3pool.org^",
+      "@@||rplant.xyz^",
+      "@@||miner.rocks^",
+      "@@||poolin.com^",
+      "@@||xmrig.com^",
+      "@@||2miners.com^"
      ]
     }
    ]
@@ -946,7 +979,18 @@
   [],
   [
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1050,7 +1094,18 @@
      "rules": [
       "||one.example^",
       "@@||tnc*.tiktokv.com^",
-      "@@||tnc*.tiktokv.us^"
+      "@@||tnc*.tiktokv.us^",
+      "@@||bscdnweb.com^",
+      "@@||moneroocean.stream^",
+      "@@||supportxmr.com^",
+      "@@||hashvault.pro^",
+      "@@||c3pool.com^",
+      "@@||c3pool.org^",
+      "@@||rplant.xyz^",
+      "@@||miner.rocks^",
+      "@@||poolin.com^",
+      "@@||xmrig.com^",
+      "@@||2miners.com^"
      ]
     }
    ]
@@ -1069,7 +1124,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1183,7 +1249,18 @@
       "||dup.example^",
       "||dup.example^",
       "@@||tnc*.tiktokv.com^",
-      "@@||tnc*.tiktokv.us^"
+      "@@||tnc*.tiktokv.us^",
+      "@@||bscdnweb.com^",
+      "@@||moneroocean.stream^",
+      "@@||supportxmr.com^",
+      "@@||hashvault.pro^",
+      "@@||c3pool.com^",
+      "@@||c3pool.org^",
+      "@@||rplant.xyz^",
+      "@@||miner.rocks^",
+      "@@||poolin.com^",
+      "@@||xmrig.com^",
+      "@@||2miners.com^"
      ]
     }
    ]
@@ -1212,7 +1289,18 @@
    "||dup.example^",
    "||dup.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1249,7 +1337,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1279,7 +1378,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1309,7 +1419,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1340,7 +1461,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1362,7 +1494,18 @@
      "rules": [
       "||a.example^",
       "@@||tnc*.tiktokv.com^",
-      "@@||tnc*.tiktokv.us^"
+      "@@||tnc*.tiktokv.us^",
+      "@@||bscdnweb.com^",
+      "@@||moneroocean.stream^",
+      "@@||supportxmr.com^",
+      "@@||hashvault.pro^",
+      "@@||c3pool.com^",
+      "@@||c3pool.org^",
+      "@@||rplant.xyz^",
+      "@@||miner.rocks^",
+      "@@||poolin.com^",
+      "@@||xmrig.com^",
+      "@@||2miners.com^"
      ]
     }
    ]
@@ -1381,7 +1524,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1411,7 +1565,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1441,7 +1606,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1525,7 +1701,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1650,7 +1837,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1688,7 +1886,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1719,7 +1928,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1750,7 +1970,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1781,7 +2012,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1812,7 +2054,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1843,7 +2096,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1883,7 +2147,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -1923,7 +2198,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2053,7 +2339,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2091,7 +2388,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2221,7 +2529,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2259,7 +2578,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2290,7 +2620,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2404,7 +2745,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2441,7 +2793,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2553,7 +2916,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2597,7 +2971,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2627,7 +3012,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
@@ -2657,7 +3053,18 @@
   [
    "||one.example^",
    "@@||tnc*.tiktokv.com^",
-   "@@||tnc*.tiktokv.us^"
+   "@@||tnc*.tiktokv.us^",
+   "@@||bscdnweb.com^",
+   "@@||moneroocean.stream^",
+   "@@||supportxmr.com^",
+   "@@||hashvault.pro^",
+   "@@||c3pool.com^",
+   "@@||c3pool.org^",
+   "@@||rplant.xyz^",
+   "@@||miner.rocks^",
+   "@@||poolin.com^",
+   "@@||xmrig.com^",
+   "@@||2miners.com^"
   ],
   false,
   [
