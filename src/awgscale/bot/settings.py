@@ -51,7 +51,7 @@ class BotSettings(BaseSettings):
     # the shop: everyone but the admin who writes to the bot may buy a smart-DNS code; off while no wallet is set
     dot_zone: str = Field(default="", description="The zone of the codes' host names for Android's Private DNS (<label>.<zone>); empty: none, Android uses an app")
     shop_page: str = Field(default="", description="The shop's page (https://<domain>/shop/): the bot's Mini App, behind its menu button; empty: none")
-    shop_name: str = Field(default="Тут и там", max_length=64, description="The bot's name Telegram shows while the shop is open")
+    shop_name: str = Field(default="Тут и там — умный DNS", max_length=64, description="The bot's name Telegram shows while the shop is open")
     shop_wallet: str = Field(default="", description="The address on BNB Smart Chain that buyers pay to; empty: no shop")
     shop_till: str = Field(default="", description="The till contract (contracts/src/Till.sol) that gives every buyer an address of their own; empty: no payment in USDT")
     shop_secret: SecretStr = Field(default=SecretStr(""), description="What the buyers' salts are made from; never change it: a buyer's address follows from it")
