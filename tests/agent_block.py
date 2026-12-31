@@ -42,7 +42,8 @@ from awgscale.agent.adguard.api import AdGuard  # noqa: E402
 from awgscale.agent.adguard.client import AdGuardClient, AdGuardLoginRefused  # noqa: E402
 from awgscale.agent.block import entries, links  # noqa: E402
 from awgscale.agent.block.counters import AdGuardCounters  # noqa: E402
-from awgscale.agent.block.models import NEVER_BLOCKED  # noqa: E402
+from awgscale.agent.block.models import NETFLIX_NAMES, NEVER_BLOCKED, NetflixRelay  # noqa: E402
+from awgscale.agent.settings import AgentSettings  # noqa: E402
 from awgscale.agent.block.service import BlockService
 from awgscale.agent.payloads import decode
 from awgscale.agent.rules.service import RulesService
@@ -889,6 +890,44 @@ def t_block_lifted():
     ok(LOOP.run_until_complete(lines(below)) == ["||vk.com^", "||tiktok.com^"], "правило для группы ниже блока ничего не снимает")
 
 
+def t_netflix_relay():
+    print("\n— Netflix через ретранслятор: только для людей выбранных групп, после любого сохранения")
+    world = World("netflix")
+    people = {"g00001": ["172.16.17.9", "172.16.17.5"], "g00002": ["172.16.17.7"]}
+
+    class Rules:
+        async def read(self):
+            return [{"id": "b00001", "name": "Блок", "on": True, "route": "block", "items": ["vk.com"]}]
+
+        async def preview(self, part, records):
+            return merged(await self.read(), part, list(records))
+
+    class Members:
+        async def addresses(self, users=None):
+            return people
+
+    relay = NetflixRelay(address="198.18.0.7", groups=("g00001",))
+    service = BlockService(adguard=AdGuard(AdGuardClient(world.adguard.url, Path(world.cred))), groups=None, counters=None, tops=None, filters_dir=Path(world.dir),
+                           rules=Rules(), members=Members(), netflix=relay)
+
+    def lines(force=True):
+        LOOP.run_until_complete(service.follow(None, force=force))
+        return [line for line in world.adguard.rules if "dnsrewrite" in line]
+
+    ok(lines() == [f"||{name}^$dnsrewrite=NOERROR;A;198.18.0.7,client='172.16.17.5'|'172.16.17.9'" for name in NETFLIX_NAMES] and world.adguard.rules[0] == "||vk.com^",
+       "имена Netflix ведут на ретранслятор только у людей группы; блокировки на месте", world.adguard.rules)
+    people["g00001"] = ["172.16.17.5"]
+    ok(all(line.endswith("client='172.16.17.5'") for line in lines(force=False)) and len(lines(force=False)) == len(NETFLIX_NAMES), "человек вышел из группы — правила следом", world.adguard.rules)
+    people["g00001"] = []
+    ok(lines(force=False) == [], "в группе никого — ни одного правила (не «для всех»)", world.adguard.rules)
+    people.pop("g00001")
+    ok(lines() == [], "группу удалили — ни одного правила", world.adguard.rules)
+    read = AgentSettings(_env_file=None, VPN_NETFLIX_RELAY_ADDRESS="198.18.0.7", VPN_NETFLIX_RELAY_GROUPS="g00001, g00002")
+    none = AgentSettings(_env_file=None, VPN_NETFLIX_RELAY_ADDRESS="", VPN_NETFLIX_RELAY_GROUPS="")
+    ok(str(read.netflix_relay_address) == "198.18.0.7" and read.netflix_relay_groups == ("g00001", "g00002") and none.netflix_relay_address is None and none.netflix_relay_groups == (),
+       "настройки: адрес и группы через запятую; пусто — ретранслятора нет")
+
+
 def t_group_lists():
     print("\n— списки групп: уровни Pro / Pro++ / Ultimate, дополнительные списки детского режима, «Угрозы»")
     Source = group_lists.GroupSource
@@ -1588,6 +1627,7 @@ def main():
     t_profiles_routes()
     t_profiles_no_doh()
     t_block_lifted()
+    t_netflix_relay()
     t_rules()
     golden_written()
     print(f"\n{PASS} of {PASS + FAIL} checks passed")

@@ -65,7 +65,15 @@ Tests at the last commit: app tunnel 55/55, app deb 14/14, app core 70, app UI 5
 * Every group of «Сайты» is marked VPN, DNS or both (no mark stored: both). `side` in the stored rule.
 * The DNS without VPN has a list of its own (`lists/domains-exit.txt`, `Routing.share`): the groups that are
   not only the VPN's. A change of it alone never restarts the VPN's resolver.
-* Not deployed yet. After the deploy the groups not meant for the DNS are to be marked VPN only.
+* Live; the groups not meant for the DNS are marked VPN only.
+
+### Netflix over IPv6
+
+* Netflix takes both exits' IPv4 for a proxy and hides licensed titles; the first exit's IPv6 it does not (its
+  catalogue there is the German one).
+* For the groups in `NETFLIX_RELAY_GROUPS` the blocker answers Netflix's names with the relay's address
+  (`agent/block`); «Сайты» sends that address abroad; the relay (`stack/netflix-relay`) goes on over IPv6.
+* Keep it to a few people: many accounts on one address is what gets it marked.
 
 ## Planned
 

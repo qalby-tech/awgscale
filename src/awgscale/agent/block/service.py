@@ -21,7 +21,7 @@ from ..store.documents import Record
 from ..users.models import version_of
 from .entries import clean_groups, clean_label
 from .links import clean_list_url, host_is_public
-from .models import BLOCK_KIND, LIST_TITLES, MAX_BLOCK_LISTS, NEVER_BLOCKED, SAFE_BROWSING_TITLE, BlockShown, ListChange, ListShown, SafeBrowsingShown, is_allow_group
+from .models import BLOCK_KIND, LIST_TITLES, MAX_BLOCK_LISTS, NEVER_BLOCKED, SAFE_BROWSING_TITLE, BlockShown, ListChange, ListShown, NetflixRelay, SafeBrowsingShown, is_allow_group
 
 SHOWN_REASON = 120
 LIST_NAME_LENGTH = 40
@@ -76,9 +76,11 @@ class BlockService:
         is_public: IsPublic = host_is_public,
         rules: RulesView | None = None,
         members: GroupMembers | None = None,
+        netflix: NetflixRelay | None = None,
     ) -> None:
         self.__rule_list = rules                # the whole list: a rule that routes, above a blocked one, unblocks
         self.__members = members                # the addresses of the people of a group: a rule for some groups blocks only them
+        self.__netflix = netflix                # who reaches Netflix through the relay on an exit
         self.__last_lines: list[str] | None = None
         self.__adguard = adguard
         self.__groups = groups
@@ -166,7 +168,8 @@ class BlockService:
         rule for some groups of people blocks only their addresses: ||name^$client='172.16.17.5'|'172.16.17.9'.
         A rule for some groups that sends a name abroad or directly, above, unblocks it for its people only:
         ||name^$client=~'172.16.17.5' (only this rule is lifted for them, not the block lists).
-        Last come the names no list may block (NEVER_BLOCKED)."""
+        Then Netflix's names for the groups that reach it through the relay, and last the names no list may block
+        (NEVER_BLOCKED)."""
         whole: Sequence[Record] = []
         if self.__rule_list is not None:
             whole = rules_now if rules_now is not None else await self.__rule_list.preview(Part.BLOCK, groups)
@@ -174,7 +177,7 @@ class BlockService:
         lifting = lifted_by(whole)
         scoped = [group for group in groups if group["on"] and scope_of(group)]
         addresses: dict[str, list[str]] = {}
-        if (scoped or lifting) and self.__members is not None:
+        if (scoped or lifting or self.__netflix) and self.__members is not None:
             addresses = await self.__members.addresses(users)
 
         def ips_of(group_ids: Iterable[str]) -> set[str]:
@@ -197,6 +200,8 @@ class BlockService:
                 ips = sorted(ips_of(scope) - spared)
                 if ips:                               # a rule for groups that have nobody now blocks nobody
                     lines.append("||" + entry + "^$client=" + "|".join(f"'{ip}'" for ip in ips))
+        if self.__netflix is not None:
+            lines.extend(self.__netflix.lines(ips_of(self.__netflix.groups)))
         lines.extend("@@||" + entry + "^" for entry in NEVER_BLOCKED)
         return lines
 

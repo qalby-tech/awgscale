@@ -13,6 +13,7 @@ from .adguard.client import AdGuardClient
 from .adguard.profiles import AdGuardProfiles, ProfileMemory
 from .adguard.group_lists import GroupBlockLists, GroupListsMemory, ListDownloader, ThreatsList
 from .block.counters import AdGuardCounters
+from .block.models import NetflixRelay
 from .block.service import BlockService
 from .block.store import StoredBlockGroups as OwnBlockGroups
 from .cascade.service import CascadeService
@@ -392,6 +393,14 @@ def get_top_sites() -> TopSites:
 
 
 @lru_cache
+def get_netflix_relay() -> NetflixRelay | None:
+    settings = get_settings()
+    if settings.netflix_relay_address is None:
+        return None
+    return NetflixRelay(address=settings.netflix_relay_address, groups=settings.netflix_relay_groups)
+
+
+@lru_cache
 def get_block() -> BlockService:
     return BlockService(
         adguard=get_adguard(),
@@ -401,6 +410,7 @@ def get_block() -> BlockService:
         filters_dir=get_settings().adguard_filters_dir,
         rules=StoredRules(get_store()),
         members=StoredGroupMembers(StoredUserGroups(get_store()), get_directory()),
+        netflix=get_netflix_relay(),
     )
 
 

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from ipaddress import IPv4Address
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, HttpUrl, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from .adguard.models import GROUP_LISTS_FILE, HAGEZI_URL, THREATS_LIST_URL
 
@@ -64,6 +66,23 @@ class AgentSettings(BaseSettings):
     group_lists_max_bytes: int = Field(default=64 * 1024 * 1024, ge=1, validation_alias="VPN_GROUP_LISTS_MAX_BYTES", description="A downloaded list larger than this is refused")
     threats_list_url: HttpUrl = Field(default=HttpUrl(THREATS_LIST_URL), validation_alias="VPN_THREATS_LIST_URL", description="«Угрозы», the list for everybody AdGuard downloads itself; put in when it is missing")
     dns_state_file: Path = Field(default=Path("/opt/vpn-stack/smartdns-data/state.json"), validation_alias="VPN_DNS_STATE_FILE", description="What the DNS gate keeps about the devices it has seen")
+
+    netflix_relay_address: IPv4Address | None = Field(default=None, validation_alias="VPN_NETFLIX_RELAY_ADDRESS", description="Where Netflix's names lead for the groups below: the relay on an exit (stack/netflix-relay). Empty: no relay")
+    netflix_relay_groups: Annotated[tuple[str, ...], NoDecode] = Field(default=(), validation_alias="VPN_NETFLIX_RELAY_GROUPS", description="Ids of the groups of people that reach Netflix through it, comma separated")
+
+    @field_validator("netflix_relay_address", mode="before")
+    @classmethod
+    def no_relay_when_empty(cls, value: object) -> object:
+        """VPN_NETFLIX_RELAY_ADDRESS= (empty): no relay."""
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("netflix_relay_groups", mode="before")
+    @classmethod
+    def groups_by_comma(cls, value: object) -> object:
+        """86e78a,0a1b2c → ("86e78a", "0a1b2c")."""
+        if not isinstance(value, str):
+            return value
+        return tuple(part.strip() for part in value.split(",") if part.strip())
 
     @field_validator("country_lookup_url", mode="before")
     @classmethod

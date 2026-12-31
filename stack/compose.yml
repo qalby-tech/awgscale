@@ -375,6 +375,8 @@ services:
       VPN_EXITS_URL: http://127.0.0.1:8793
       VPN_EXITS_TOKEN_FILE: /opt/vpn-stack/exits-secret/token
       VPN_LOKI_URL: http://127.0.0.1:3100
+      VPN_NETFLIX_RELAY_ADDRESS: "${NETFLIX_RELAY_ADDRESS:-}"
+      VPN_NETFLIX_RELAY_GROUPS: "${NETFLIX_RELAY_GROUPS:-}"
       # less than stop_grace_period below: a running command is let finish first
       VPN_AGENT_STOP_WAIT: "170"
     # measured: about 60 MB at rest; a command that reads the resolver's query log needs several times that

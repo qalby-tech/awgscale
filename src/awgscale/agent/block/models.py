@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Mapping
+from ipaddress import IPv4Address
+from typing import Any, Iterable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +32,17 @@ NEVER_BLOCKED = (
     "xmrig.com",
     "2miners.com",
 )
+# Everything Netflix answers on: pages, API, pictures, video.
+NETFLIX_NAMES = (
+    "netflix.com",
+    "netflix.net",
+    "nflxvideo.net",
+    "nflximg.net",
+    "nflximg.com",
+    "nflxext.com",
+    "nflxso.net",
+    "nflxsearch.net",
+)
 SAFE_BROWSING_TITLE = "Опасные сайты"
 # names shown in the panel for AdGuard's own block lists; any other list was attached by the admin by link
 LIST_TITLES: Mapping[str, str] = {
@@ -53,6 +65,22 @@ class ListChange(StrEnum):
 def is_allow_group(group: object) -> bool:
     """There used to be an «Исключения» group of allow rules; the idea was dropped, and such a group is ignored wherever it turns up."""
     return isinstance(group, dict) and (group.get("id") == ALLOW_MARK or group.get("kind") == ALLOW_MARK)
+
+
+class NetflixRelay(BaseModel):
+    """Some groups of people reach Netflix through a relay on an exit, which goes on over IPv6 (stack/netflix-relay)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    address: IPv4Address = Field(description="What Netflix's names are answered with for them; «Сайты» sends it abroad")
+    groups: tuple[str, ...] = Field(description="Ids of the groups of people")
+
+    def lines(self, ips: Iterable[str]) -> list[str]:
+        """AdGuard's rules for these addresses; nobody: none (a rule without clients would be for everybody)."""
+        clients = "|".join(f"'{ip}'" for ip in sorted(set(ips)))
+        if not clients:
+            return []
+        return [f"||{name}^$dnsrewrite=NOERROR;A;{self.address},client={clients}" for name in NETFLIX_NAMES]
 
 
 class BlockGroup(BaseModel):
