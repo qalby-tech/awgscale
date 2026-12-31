@@ -29,7 +29,8 @@ RUN apt-get update -qq \
 WORKDIR /app
 ENV UV_PYTHON_INSTALL_DIR=/opt/python UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
 # the release named in pyproject.toml (requires-python); uv pinned above pins its build
-RUN uv python install 3.14
+# from GitHub itself: uv's own mirror (releases.astral.sh) is cut off half-way on some networks
+RUN UV_PYTHON_INSTALL_MIRROR=https://github.com/astral-sh/python-build-standalone/releases/download uv python install 3.14
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 ARG APT=""
